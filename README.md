@@ -126,20 +126,29 @@ shows the browser's own reason and points to the browser or system setting to fi
 | --- | --- |
 | Hold **W** | Accelerate smoothly, up to 60 km/h |
 | Hold **S** | Brake, then reverse along driven history, up to 25 km/h |
-| **A / D** | Choose a connected left/right junction exit |
-| **Enter** | Commit the available straight exit (optional) |
-| **Follow road** | Clear an uncommitted turn request |
+| **A / D** | Hold to steer through junctions in Free drive, or press to choose an exit on a planned drive |
+| **Enter / Straight** | Commit the available straight exit on a planned drive |
 | **Pause / Reset** | Suspend driving / return to the selected start |
-| **Follow / Route overview** | Recenter at driving zoom / show the planned trip |
+| **Cockpit / Chase** | Switch between the driver's seat and the view behind the car |
+| **Follow car / Route overview** | Return to the selected driving camera / show the planned trip |
 
-There is no blocking junction prompt: the driving panel shows the upcoming
-choices and distance, and A/D decide within 50 metres of the junction. A choice
-commits that specific exit and locks A/D until the car crosses the junction.
-W/S remain available. Ordinary bends follow the road; a junction without a
-forward continuation stops the car until an available turn is chosen. An
-unavailable turn stays queued when a forward exit exists. Reset or a mode
-change clears the commitment. The car reaches its 60 km/h limit from rest in
-about seven seconds.
+In **Free drive**, hold A or D while moving to steer through the next
+connected exit in that direction. Hold the corresponding touch arrow on a
+phone. The highlighted exit follows your input. Release or change direction
+before crossing the junction to change which road you take. Steering works
+while approaching or waiting at a junction, and the car stays on connected
+road centre lines. If there's no legal way forward, brake and reverse along
+the road you already drove or use an available exit.
+
+The driving panel shows the distance and controls for the upcoming junction.
+While following the car, short map guides trace connected exits and label
+them with the driving keys. On a planned drive, choose an available exit
+within 50 metres with A, D, Enter, or the on-screen controls. The selection
+stays highlighted and locked until the car crosses the junction. W and S
+remain available while the choice is locked.
+Ordinary bends follow the road. At a junction without a forward continuation,
+the car waits for an available turn. Reset or a mode change clears the choice.
+The car reaches its 60 km/h limit from rest in about seven seconds.
 
 Junction exits are matched by the driven direction, previous segment, road
 connectivity and where the exit actually leads over the next metres, not by
@@ -159,8 +168,8 @@ one-way directions and bridge/tunnel levels where tile data provides them.
 Ground roads can enter bridges and tunnels at shared source endpoints;
 interior crossings remain separated by level. Missing source connections
 still stop the vehicle rather than moving it off-road.
-Manual driving shows the current road level beside the car and in a small
-diagram in the controls: ground road, flyover/bridge, or underpass/tunnel.
+The expanded driving controls show the current road level in a small diagram
+for ground roads, flyovers and bridges, or underpasses and tunnels.
 Labels use the current driven segment's map metadata, including after leaving
 the planned route. Roads with only a layer value show elevated/below-ground
 labels; missing structure metadata cannot identify every real-world underpass.
@@ -173,19 +182,20 @@ Playback follows the planned geometry at a **60 km/h base speed** with
 On-screen driving controls support touch; editable fields do not drive the car.
 Focus loss and tab hiding clear road input and suspend motion.
 
-The road camera uses the same elevated rear angle as rail: zoom 16.5 and pitch
-50 on recenter. The road marker is an unbranded metallic-blue sedan with a
-glazed cabin, side mirrors, four wheels, headlights and rear lights, shared by
-free drive and route driving/playback. It remains readable at its 40 by 80 pixel
-display size, with the car centred
-in the visible map area so more road is shown ahead. Camera spacing adapts to
-the planner and driving controls. The car stays upright and readable on the
-tilted map with a rear perspective; heading follows turns smoothly across north.
-Dragging or rotating releases follow. Zoom keeps follow enabled and retains
-your chosen zoom, yielding to wheel, buttons and pinch while they animate;
-**Follow** restores driving zoom. Reduced-motion
-preferences disable animated overview and place-selection transitions. The
-driving camera keeps its forward-facing perspective when following the car.
+Road driving opens in **Cockpit**, an eye-height view with a live speedometer
+in km/h. The steering wheel turns with held steering and follows the car
+through bends. The camera looks into connected bends as the car follows the
+road. The north-up mini-map follows the sedan's position and heading, traces
+upcoming exits, and shows the planned route when there is one. Both maps use
+Mapbox tiles.
+
+Choose **Chase** beneath the mini-map to follow behind the blue sedan at zoom
+19.75 and pitch 75. Nearby buildings use heights from the map tiles where
+available. Both views adapt to the planner and controls. Drag or rotate the
+main map to explore, then use **Follow car** or select a camera to return.
+Wheel, button and pinch zoom are available in Chase and exploration. Chase
+keeps the chosen zoom until you recenter. Reduced-motion preferences disable
+animated overview and place-selection transitions.
 
 ## Pakistan Rail
 

@@ -3,19 +3,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import mapboxgl, { type Map as MapboxMap, type Marker } from 'mapbox-gl';
 import { distance } from '@turf/turf';
-import { RoadNetwork, type RoadCursor, type Turn, type JunctionDecision } from '@/lib/roadNetwork';
+import { RoadNetwork, TURN_CONTROLS, TURN_SELECTION_METERS, type RoadCursor, type Turn, type JunctionDecision, type JunctionExit } from '@/lib/roadNetwork';
 import { DEFAULT_START, sampleDrivingRoute, type DrivingRoute, type Place } from '@/lib/routes';
-import { isDrivingKey, nextVelocity, type DriveKey, type RoadVehicleState } from '@/lib/driving';
+import { heldSteering, isDrivingKey, nextSteeringWheel, nextVelocity, type DriveKey, type RoadVehicleState, type SteeringDirection, type SteeringWheelState } from '@/lib/driving';
 import { smoothBearing } from '@/lib/simulation';
-import { roadCarSvg } from '@/lib/roadVehicle';
+import { roadCarSvg, roadCarWidthPixels } from '@/lib/roadVehicle';
 import type { PlaybackSpeed } from '@/lib/routeData';
-import { ROAD_LEVEL_PRESENTATION, type RoadLevel } from '@/lib/roadLevel';
-import { drivingCameraPadding, drivingCameraOptions, vehicleScreenHeading } from '@/lib/drivingCamera';
+import type { RoadLevel } from '@/lib/roadLevel';
+import { cockpitCameraPadding, cockpitLookAheadHeading, drivingCameraPadding, drivingCameraOptions, COCKPIT_CAMERA, ROAD_OVERVIEW_CAMERA, type RoadCameraView } from '@/lib/drivingCamera';
 
 export type SimulationMode = 'drive' | 'playback';
 const INITIAL_VEHICLE: RoadVehicleState = { position: DEFAULT_START.coordinate, heading: 180, velocity: 0, traveledKm: 0, routeKm: 0 };
-interface Telemetry { roadLevel: RoadLevel | null; turnLocked: boolean; speedKmh: number; traveledKm: number; remainingKm: number | null; progress: number; arrived: boolean; position: [number, number]; pendingTurn: Turn | null; junctionHint: string; roadName: string; roadsReady: boolean }
-const INITIAL_TELEMETRY: Telemetry = { roadLevel: null, turnLocked: false, speedKmh: 0, traveledKm: 0, remainingKm: null, progress: 0, arrived: false, position: DEFAULT_START.coordinate, pendingTurn: null, junctionHint: 'Build a route to start driving', roadName: '', roadsReady: false };
+interface Telemetry { roadLevel: RoadLevel | null; speedKmh: number; traveledKm: number; remainingKm: number | null; progress: number; arrived: boolean; position: [number, number]; heading: number; junctionHint: string; openTurns: Turn[]; roadName: string; roadsReady: boolean }
+const INITIAL_TELEMETRY: Telemetry = { roadLevel: null, speedKmh: 0, traveledKm: 0, remainingKm: null, progress: 0, arrived: false, position: DEFAULT_START.coordinate, heading: INITIAL_VEHICLE.heading, junctionHint: '', openTurns: [], roadName: '', roadsReady: false };
+const INITIAL_VIEWPORT = { width: 1280, height: 800, controlsTop: 400, controlsRight: 408, plannerBottom: 100 };
 
 export function useVehicleSimulation() {
   const [freeDriving, setFreeDriving] = useState(false);
@@ -24,28 +25,36 @@ export function useVehicleSimulation() {
   const [mode, setModeState] = useState<SimulationMode>('drive');
   const [active, setActive] = useState(false);
   const [following, setFollowing] = useState(true);
+  const [cameraView, setCameraViewState] = useState<RoadCameraView>('cockpit');
   const [speed, setSpeedState] = useState<PlaybackSpeed>(1);
   const [telemetry, setTelemetry] = useState(INITIAL_TELEMETRY);
+  const [junctionExits, setJunctionExits] = useState<JunctionExit[]>([]);
+  const junctionExitsKeyRef = useRef('[]');
   const mapRef = useRef<MapboxMap | null>(null);
   const markerRef = useRef<Marker | null>(null);
-  const roadLevelMarkerRef = useRef<Marker | null>(null);
+  const steeringWheelElementRef = useRef<HTMLDivElement | null>(null);
+  const steeringWheelRef = useRef<SteeringWheelState>({ angle: 0, roadTurn: 0 });
   const stateRef = useRef<RoadVehicleState>({ ...INITIAL_VEHICLE });
   const startRef = useRef(INITIAL_VEHICLE);
   const routeRef = useRef<DrivingRoute | null>(null);
   const routeDistanceRef = useRef(0);
   const networkRef = useRef(new RoadNetwork());
   const cursorRef = useRef<RoadCursor | null>(null);
-  const turnRef = useRef<Turn | null>(null);
   const decisionRef = useRef<JunctionDecision | null>(null);
   const blockedRef = useRef<string | null>(null);
   const roadCleanupRef = useRef<(() => void) | null>(null);
+  const measureCameraRef = useRef<(() => void) | null>(null);
   const modeRef = useRef<SimulationMode>('drive');
   const activeRef = useRef(false);
   const followRef = useRef(true);
+  const cameraViewRef = useRef<RoadCameraView>('cockpit');
+  const applyingCockpitRef = useRef(false);
+  const defaultFieldOfViewRef = useRef(0);
+  const cockpitHeadingRef = useRef(INITIAL_VEHICLE.heading);
   const speedRef = useRef<PlaybackSpeed>(1);
   const cameraHeadingRef = useRef(INITIAL_VEHICLE.heading);
   const zoomIntentUntilRef = useRef(0);
-  const cameraPaddingRef = useRef(drivingCameraPadding({ width: 1280, height: 800, controlsTop: 400, controlsRight: 408, plannerBottom: 100 }));
+  const cameraLayoutRef = useRef({ chase: drivingCameraPadding(INITIAL_VIEWPORT), cockpit: cockpitCameraPadding(INITIAL_VIEWPORT) });
   const keysRef = useRef(new Set<DriveKey>());
   const suspendedRef = useRef(false);
   const reducedRef = useRef(false);
@@ -54,7 +63,13 @@ export function useVehicleSimulation() {
   const clearInput = useCallback(() => {
     keysRef.current.clear();
     stateRef.current = { ...stateRef.current, velocity: 0 };
+    steeringWheelRef.current.roadTurn = 0;
     lastTimeRef.current = null;
+  }, []);
+
+  const attachSteeringWheel = useCallback((element: HTMLDivElement | null) => {
+    steeringWheelElementRef.current = element;
+    element?.style.setProperty('--wheel-angle', `${steeringWheelRef.current.angle.toFixed(1)}deg`);
   }, []);
 
   const updateTelemetry = useCallback(() => {
@@ -62,40 +77,83 @@ export function useVehicleSimulation() {
     const route = routeRef.current;
     const remainingKm = route ? modeRef.current === 'drive' ? distance(state.position, route.end.coordinate) : Math.max(0, route.distanceKm - routeDistanceRef.current) : null;
     const arrived = !!route && (modeRef.current === 'drive' ? remainingKm! < .015 : routeDistanceRef.current >= route.distanceKm);
-    const junction = cursorRef.current ? networkRef.current.junction(cursorRef.current) : null;
-    const road = modeRef.current === 'drive' && cursorRef.current ? networkRef.current.sample(cursorRef.current) : null;
-    const roadName = road?.name ?? '';
-    const roadLevel = road?.roadLevel ?? null;
-    const levelElement = roadLevelMarkerRef.current?.getElement();
-    if (levelElement) {
-      levelElement.hidden = roadLevel === null;
-      if (roadLevel) {
-        const presentation = ROAD_LEVEL_PRESENTATION[roadLevel];
-        levelElement.textContent = presentation.label;
-        levelElement.style.color = presentation.color;
-        levelElement.style.borderColor = presentation.color;
-      }
+    const cursor = modeRef.current === 'drive' ? cursorRef.current : null;
+    const network = networkRef.current;
+    if (cursor && cameraViewRef.current === 'cockpit' && followRef.current) {
+      cockpitHeadingRef.current = cockpitLookAheadHeading(network, cursor, state);
     }
-    const junctionHint = !cursorRef.current && freeDriveRef.current ? 'Loading nearby roads — pick a start on a road if none is found' : blockedRef.current ?? (junction ? junction.choices.length ? "In " + Math.round(junction.meters) + ' m: ' + [...new Set(junction.choices.map(choice => choice.turn))].join(' / ') : 'Road ends ahead — brake or reverse' : 'Continue along this road');
-    setTelemetry({ roadLevel, turnLocked: !!decisionRef.current, pendingTurn: turnRef.current, junctionHint, roadName, roadsReady: !!cursorRef.current, speedKmh: state.velocity * 3.6, traveledKm: state.traveledKm, remainingKm, progress: route ? Math.min(100, routeDistanceRef.current / route.distanceKm * 100) : 0, arrived, position: state.position });
+    const junction = cursor ? network.junction(cursor) : null;
+    const road = cursor ? network.sample(cursor) : null;
+    const decision = decisionRef.current;
+    const freeDrive = freeDriveRef.current;
+    const steering = freeDrive && state.velocity >= 0 ? heldSteering(keysRef.current) : null;
+    const exits = junction ? network.junctionExits(junction, decision, steering) : [];
+    const exitsKey = JSON.stringify(exits);
+    if (exitsKey !== junctionExitsKeyRef.current) {
+      junctionExitsKeyRef.current = exitsKey;
+      setJunctionExits(exits);
+    }
+    const turns = exits.flatMap(exit => exit.turns);
+    const openTurns = !freeDrive && junction && !decision && junction.meters <= TURN_SELECTION_METERS ? turns : [];
+    let junctionHint = blockedRef.current ?? '';
+    if (decision) junctionHint = `${TURN_CONTROLS[decision.turn]} selected · ${decision.turn} at junction`;
+    else if (junction && turns.length) {
+      const distance = junction.meters < 1 ? 'At junction' : `Junction in ${Math.ceil(junction.meters)} m`;
+      junctionHint = `${distance} · ${turns.map(turn => `${freeDrive && turn === 'straight' ? 'W' : TURN_CONTROLS[turn]} ${turn}`).join(' / ')}`;
+    } else if (junction && !junctionHint) junctionHint = 'Road ends ahead. Brake or reverse.';
+    setTelemetry({ roadLevel: road?.roadLevel ?? null, junctionHint, openTurns, roadName: road?.name ?? '', roadsReady: !!cursor, speedKmh: state.velocity * 3.6, traveledKm: state.traveledKm, remainingKm, progress: route ? Math.min(100, routeDistanceRef.current / route.distanceKm * 100) : 0, arrived, position: state.position, heading: state.heading });
     return arrived;
+  }, []);
+
+  const resizeVehicle = useCallback(() => {
+    const map = mapRef.current;
+    const marker = markerRef.current;
+    if (!map || !marker || marker.getElement().style.display === 'none') return;
+    const scale = mapboxgl.MercatorCoordinate.fromLngLat(stateRef.current.position).meterInMercatorCoordinateUnits();
+    marker.getElement().style.setProperty('--vehicle-width', `${roadCarWidthPixels(map.getZoom(), scale).toFixed(2)}px`);
   }, []);
 
   const renderVehicle = useCallback((dt = 0, recenter = false) => {
     const vehicle = stateRef.current;
-    if (markerRef.current) {
-      markerRef.current.getElement().style.display = (routeRef.current || freeDriveRef.current) && (modeRef.current === 'playback' || cursorRef.current) ? '' : 'none';
-      markerRef.current.setLngLat(vehicle.position);
+    const map = mapRef.current;
+    const marker = markerRef.current;
+    if (!map || !marker) return;
+    const inJourney = !!routeRef.current || freeDriveRef.current;
+    const onRoad = inJourney && (modeRef.current === 'playback' || !!cursorRef.current);
+    const cockpit = followRef.current && onRoad && cameraViewRef.current === 'cockpit';
+    marker.getElement().style.display = onRoad && !cockpit ? '' : 'none';
+    if (onRoad && !cockpit) marker.setLngLat(vehicle.position).setRotation(vehicle.heading);
+    const cursor = cockpit && modeRef.current === 'drive' ? cursorRef.current : null;
+    if (recenter && cursor) cockpitHeadingRef.current = cockpitLookAheadHeading(networkRef.current, cursor, vehicle);
+    const heading = cursor ? cockpitHeadingRef.current : vehicle.heading;
+    cameraHeadingRef.current = recenter ? heading : smoothBearing(cameraHeadingRef.current, heading, 1 - Math.exp(-Math.min(dt, .1) * 8));
+    if (cockpit) {
+      // A fixed eye height keeps the camera at the vehicle when it moves or turns.
+      // Free-camera updates can emit zoomend synchronously as latitude changes.
+      applyingCockpitRef.current = true;
+      try {
+        if (Math.abs(map.getVerticalFieldOfView() - COCKPIT_CAMERA.fieldOfView) > .01) map.setVerticalFieldOfView(COCKPIT_CAMERA.fieldOfView);
+        const padding = cameraLayoutRef.current.cockpit;
+        const current = map.getPadding();
+        if (current.top !== padding.top || current.bottom !== padding.bottom || current.left !== padding.left || current.right !== padding.right) map.setPadding(padding);
+        const camera = map.getFreeCameraOptions();
+        camera.position = mapboxgl.MercatorCoordinate.fromLngLat(vehicle.position, COCKPIT_CAMERA.heightMeters);
+        camera.setPitchBearing(COCKPIT_CAMERA.pitch, cameraHeadingRef.current);
+        map.setFreeCameraOptions(camera);
+      } finally {
+        applyingCockpitRef.current = false;
+      }
+    } else if (Math.abs(map.getVerticalFieldOfView() - defaultFieldOfViewRef.current) > .01) {
+      map.setVerticalFieldOfView(defaultFieldOfViewRef.current);
     }
-    roadLevelMarkerRef.current?.setLngLat(vehicle.position);
-    cameraHeadingRef.current = recenter ? vehicle.heading : smoothBearing(cameraHeadingRef.current, vehicle.heading, 1 - Math.exp(-Math.min(dt, .1) * 8));
-    if (followRef.current && mapRef.current) {
-      // Match rail's raised rear camera and yield to wheel/buttons/pinch zoom.
-      const camera = drivingCameraOptions({ position: vehicle.position, padding: cameraPaddingRef.current, bearing: cameraHeadingRef.current, recenter, zooming: mapRef.current.isZooming(), now: performance.now(), zoomIntentUntil: zoomIntentUntilRef.current });
-      if (camera) mapRef.current.jumpTo(camera);
+    if (!cockpit && followRef.current && inJourney) {
+      const camera = drivingCameraOptions({ position: vehicle.position, padding: cameraLayoutRef.current.chase, bearing: cameraHeadingRef.current, recenter, zooming: map.isZooming(), now: performance.now(), zoomIntentUntil: zoomIntentUntilRef.current });
+      if (camera) map.jumpTo(camera);
+    } else if (!cockpit && followRef.current && recenter) {
+      map.jumpTo({ ...ROAD_OVERVIEW_CAMERA, center: vehicle.position, bearing: vehicle.heading, padding: { left: 0, right: 0, top: 0, bottom: 0 } });
     }
-    if (mapRef.current) markerRef.current?.setRotation(vehicleScreenHeading(vehicle.heading, mapRef.current.getBearing()));
-  }, []);
+    resizeVehicle();
+  }, [resizeVehicle]);
 
   const initializeRoad = useCallback(() => {
     if (cursorRef.current || (!routeRef.current && !freeDriveRef.current) || modeRef.current !== 'drive') return false;
@@ -120,38 +178,36 @@ export function useVehicleSimulation() {
   const attachMap = useCallback((map: MapboxMap) => {
     roadCleanupRef.current?.();
     mapRef.current = map;
+    defaultFieldOfViewRef.current = map.getVerticalFieldOfView();
     const container = map.getContainer();
-    const simulator = container.closest('[data-road-simulator]');
-    const controls = simulator?.querySelector('[aria-label="Driving controls"]');
+    const simulator = container.closest<HTMLElement>('[data-road-simulator]');
+    const controls = simulator?.querySelector('[aria-label^="Driving controls"]');
     const planner = simulator?.querySelector('[aria-label="Route planner"]');
     const measureCamera = () => {
       const bounds = container.getBoundingClientRect();
       const controlBounds = controls?.getBoundingClientRect();
       const plannerBounds = planner?.getBoundingClientRect();
-      cameraPaddingRef.current = drivingCameraPadding({ width: bounds.width, height: bounds.height, controlsTop: controlBounds ? controlBounds.top - bounds.top : bounds.height, controlsRight: controlBounds ? controlBounds.right - bounds.left : 0, plannerBottom: plannerBounds ? plannerBounds.bottom - bounds.top : 0 });
+      const viewport = { width: bounds.width, height: bounds.height, controlsTop: controlBounds ? controlBounds.top - bounds.top : bounds.height, controlsRight: controlBounds ? controlBounds.right - bounds.left : 0, plannerBottom: plannerBounds ? plannerBounds.bottom - bounds.top : 0 };
+      const cockpit = cockpitCameraPadding(viewport);
+      cameraLayoutRef.current = { chase: drivingCameraPadding(viewport), cockpit };
+      simulator?.style.setProperty('--cockpit-center', `calc(50% + ${(cockpit.left - cockpit.right) / 2}px)`);
+      simulator?.style.setProperty('--cockpit-bottom', `${cockpit.bottom}px`);
       renderVehicle();
     };
     const cameraObserver = new ResizeObserver(measureCamera);
     cameraObserver.observe(container);
     if (controls) cameraObserver.observe(controls);
     if (planner) cameraObserver.observe(planner);
-    measureCamera();
+    measureCameraRef.current = measureCamera;
     map.keyboard.disable(); // Mapbox keyboard movement must not compete with driving.
     markerRef.current?.remove();
-    roadLevelMarkerRef.current?.remove();
     const element = document.createElement('div');
     element.className = 'vehicle';
     element.setAttribute('role', 'img');
     element.setAttribute('aria-label', 'Your vehicle');
-    // Rear perspective, nose toward the top; screen rotation is computed from
-    // the actual camera bearing after it moves, so W always follows the nose.
-    element.innerHTML = roadCarSvg();
-    markerRef.current = new mapboxgl.Marker({ element, anchor: 'center', offset: [0, 0], altitude: 0, draggable: false, rotationAlignment: 'viewport', pitchAlignment: 'viewport' }).setLngLat(stateRef.current.position).addTo(map);
-    const levelElement = document.createElement('div');
-    levelElement.className = 'vehicle-road-level';
-    levelElement.hidden = true;
-    levelElement.setAttribute('aria-hidden', 'true');
-    roadLevelMarkerRef.current = new mapboxgl.Marker({ element: levelElement, anchor: 'bottom', offset: [0, -30], rotationAlignment: 'viewport', pitchAlignment: 'viewport' }).setLngLat(stateRef.current.position).addTo(map);
+    element.innerHTML = `${roadCarSvg()}<span class="vehicle-rear" aria-hidden="true"></span>`;
+    markerRef.current = new mapboxgl.Marker({ element, anchor: 'center', rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(stateRef.current.position).addTo(map);
+    measureCamera();
     updateTelemetry();
     renderVehicle(0, true);
     setReady(true);
@@ -159,19 +215,20 @@ export function useVehicleSimulation() {
     let roadTimer: ReturnType<typeof setTimeout> | null = null;
     const refreshRoads = () => { if (roadTimer) return; roadTimer = setTimeout(() => { roadTimer = null; readRoads(map); }, 300); };
     map.on('idle', refreshRoads); map.on('sourcedata', refreshRoads);
-    const orientVehicle = () => markerRef.current?.setRotation(vehicleScreenHeading(stateRef.current.heading, map.getBearing()));
-    map.on('rotate', orientVehicle);
+    map.on('zoom', resizeVehicle);
     const onWheel = () => { zoomIntentUntilRef.current = performance.now() + 100; };
-    const onZoomEnd = () => { zoomIntentUntilRef.current = 0; renderVehicle(); };
+    const onZoomEnd = () => { if (!applyingCockpitRef.current) { zoomIntentUntilRef.current = 0; renderVehicle(); } };
     map.on('wheel', onWheel); map.on('zoomend', onZoomEnd);
-    roadCleanupRef.current = () => { cameraObserver.disconnect(); if (roadTimer) clearTimeout(roadTimer); map.off('idle', refreshRoads); map.off('sourcedata', refreshRoads); map.off('rotate', orientVehicle); map.off('wheel', onWheel); map.off('zoomend', onZoomEnd); };
-  }, [renderVehicle, readRoads, updateTelemetry]);
+    roadCleanupRef.current = () => { measureCameraRef.current = null; cameraObserver.disconnect(); if (roadTimer) clearTimeout(roadTimer); map.off('idle', refreshRoads); map.off('sourcedata', refreshRoads); map.off('zoom', resizeVehicle); map.off('wheel', onWheel); map.off('zoomend', onZoomEnd); };
+  }, [renderVehicle, readRoads, resizeVehicle, updateTelemetry]);
+
+  useEffect(() => { measureCameraRef.current?.(); }, [active, mode, freeDriving]);
 
   const reset = useCallback(() => {
     clearInput();
     stateRef.current = { ...startRef.current, position: [...startRef.current.position] };
     decisionRef.current = null;
-    routeDistanceRef.current = 0; cursorRef.current = null; turnRef.current = null; blockedRef.current = null;
+    routeDistanceRef.current = 0; cursorRef.current = null; blockedRef.current = null;
     initializeRoad();
     activeRef.current = (!!routeRef.current || freeDriveRef.current) && modeRef.current === 'drive';
     setActive(activeRef.current);
@@ -223,11 +280,16 @@ export function useVehicleSimulation() {
     clearInput(); updateTelemetry();
   }, [clearInput, reset, updateTelemetry]);
 
-  const suspend = useCallback((value: boolean) => { suspendedRef.current = value; if (value) clearInput(); }, [clearInput]);
+  const suspend = useCallback((value: boolean) => { suspendedRef.current = value; if (value) { clearInput(); updateTelemetry(); } }, [clearInput, updateTelemetry]);
   const stop = useCallback(() => { activeRef.current = false; setActive(false); clearInput(); updateTelemetry(); }, [clearInput, updateTelemetry]);
-  const explore = useCallback(() => { followRef.current = false; setFollowing(false); }, []);
+  const explore = useCallback(() => { followRef.current = false; setFollowing(false); renderVehicle(); }, [renderVehicle]);
   const focusPlace = useCallback((place: Place) => { explore(); mapRef.current?.easeTo({ center: place.coordinate, zoom: 16, pitch: 0, bearing: 0, duration: reducedRef.current ? 0 : 700 }); }, [explore]);
   const follow = useCallback(() => { followRef.current = true; setFollowing(true); mapRef.current?.stop(); renderVehicle(0, true); }, [renderVehicle]);
+  const setCameraView = useCallback((view: RoadCameraView) => {
+    cameraViewRef.current = view;
+    setCameraViewState(view);
+    follow();
+  }, [follow]);
   const overview = useCallback(() => {
     const route = routeRef.current;
     if (!route || !mapRef.current) return;
@@ -242,15 +304,15 @@ export function useVehicleSimulation() {
   }, []);
   const setSpeed = useCallback((value: PlaybackSpeed) => { speedRef.current = value; setSpeedState(value); }, []);
   const chooseTurn = useCallback((turn: Turn | null) => {
-    if (decisionRef.current || !cursorRef.current || suspendedRef.current || !activeRef.current || modeRef.current !== 'drive') return;
+    if (freeDriveRef.current || decisionRef.current || !cursorRef.current || suspendedRef.current || !activeRef.current || modeRef.current !== 'drive') return;
     const decision = networkRef.current.decide(cursorRef.current, turn ?? 'straight');
     if (!decision) return; // Invalid/unavailable directions never replace a valid choice.
     decisionRef.current = decision;
-    turnRef.current = decision.turn; blockedRef.current = null; updateTelemetry();
+    blockedRef.current = null; updateTelemetry();
   }, [updateTelemetry]);
   const setKey = useCallback((key: DriveKey, pressed: boolean) => {
     if (pressed && (!!routeRef.current || freeDriveRef.current) && modeRef.current === 'drive' && activeRef.current && !suspendedRef.current) {
-      if (key === 'a' || key === 'd') chooseTurn(key === 'a' ? 'left' : 'right');
+      if (!freeDriveRef.current && (key === 'a' || key === 'd')) chooseTurn(key === 'a' ? 'left' : 'right');
       else keysRef.current.add(key);
     } else keysRef.current.delete(key);
   }, [chooseTurn]);
@@ -263,15 +325,14 @@ export function useVehicleSimulation() {
     const editable = (target: EventTarget | null) => target instanceof HTMLElement && (!!target.closest('input, textarea, select, [contenteditable="true"]'));
     const keydown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey || editable(event.target) || (!isDrivingKey(event.key) && event.key !== 'Enter') || modeRef.current !== 'drive' || !activeRef.current || suspendedRef.current || !mapRef.current || (!routeRef.current && !freeDriveRef.current)) return;
-      if (event.key === 'Enter' && event.target instanceof HTMLElement && event.target.closest('button, a')) return;
+      if (event.key === 'Enter' && (freeDriveRef.current || (event.target instanceof HTMLElement && event.target.closest('button, a')))) return;
       event.preventDefault();
       if (event.key === 'Enter') { if (!event.repeat) chooseTurn('straight'); return; }
       const key = event.key.toLowerCase() as DriveKey;
-      if (key === 'a' || key === 'd') { if (!event.repeat) chooseTurn(key === 'a' ? 'left' : 'right'); }
-      else keysRef.current.add(key);
+      if (!event.repeat) setKey(key, true);
     };
     const keyup = (event: KeyboardEvent) => { if (isDrivingKey(event.key)) keysRef.current.delete(event.key.toLowerCase() as DriveKey); };
-    const focus = (event: FocusEvent) => { if (editable(event.target)) clearInput(); };
+    const focus = (event: FocusEvent) => { if (editable(event.target)) { clearInput(); updateTelemetry(); } };
     const visibility = () => { clearInput(); updateTelemetry(); };
     window.addEventListener('keydown', keydown);
     window.addEventListener('keyup', keyup);
@@ -283,18 +344,23 @@ export function useVehicleSimulation() {
     let frame = 0, lastUiUpdate = 0;
     const tick = (now: number) => {
       const previous = lastTimeRef.current; lastTimeRef.current = now;
+      const dt = previous === null ? 0 : Math.min((now - previous) / 1000, .1);
+      let steering: SteeringDirection | null = null;
+      let headingChange = 0;
       if (mapRef.current && markerRef.current && activeRef.current && !suspendedRef.current && !document.hidden) {
         // One loop owns both manual physics and playback. Background/tab stalls
         // cannot accumulate time; only HUD updates cause React renders (~10Hz).
-        const dt = previous === null ? 0 : Math.min((now - previous) / 1000, .1);
         const previousVehicle = stateRef.current;
         if (modeRef.current === 'drive') {
           if (cursorRef.current) {
+            steering = freeDriveRef.current ? heldSteering(keysRef.current) : null;
             const velocity = nextVelocity(stateRef.current.velocity, keysRef.current, dt);
-            const result = networkRef.current.advance(cursorRef.current, (stateRef.current.velocity + velocity) / 2 * dt / 1000, null, decisionRef.current);
+            const signedKm = (stateRef.current.velocity + velocity) / 2 * dt / 1000;
+            const result = networkRef.current.advance(cursorRef.current, signedKm, null, decisionRef.current, steering);
             if (result.decisionPassed) decisionRef.current = null;
-            cursorRef.current = result.cursor; turnRef.current = decisionRef.current?.turn ?? null; blockedRef.current = result.blocked;
+            cursorRef.current = result.cursor; blockedRef.current = result.blocked;
             const sample = networkRef.current.sample(result.cursor);
+            headingChange = (smoothBearing(previousVehicle.heading, sample.heading, 1) - previousVehicle.heading) * Math.sign(signedKm);
             stateRef.current = { ...stateRef.current, position: sample.position, heading: sample.heading, velocity: result.blocked ? 0 : velocity, traveledKm: stateRef.current.traveledKm + result.movedKm };
           } else stateRef.current = { ...stateRef.current, velocity: 0 };
         }
@@ -305,15 +371,23 @@ export function useVehicleSimulation() {
           routeDistanceRef.current = Math.min(route.distanceKm, routeDistanceRef.current + dt * 60 / 3600 * speedRef.current);
           const sample = sampleDrivingRoute(route, routeDistanceRef.current);
           stateRef.current = { position: sample.position, heading: smoothBearing(stateRef.current.heading, sample.bearing, 1 - Math.exp(-dt * 10)), velocity: 60 / 3.6 * speedRef.current, traveledKm: routeDistanceRef.current, routeKm: routeDistanceRef.current };
+          headingChange = stateRef.current.heading - previousVehicle.heading;
         }
         // Avoid re-rendering WebGL while the car and camera are stationary.
         const moving = Math.abs(stateRef.current.velocity) > .001 || Math.abs(previousVehicle.velocity) > .001;
-        const turningCamera = Math.abs(smoothBearing(cameraHeadingRef.current, stateRef.current.heading, 1) - cameraHeadingRef.current) > .01;
+        const heading = followRef.current && cameraViewRef.current === 'cockpit' && cursorRef.current ? cockpitHeadingRef.current : stateRef.current.heading;
+        const turningCamera = Math.abs(smoothBearing(cameraHeadingRef.current, heading, 1) - cameraHeadingRef.current) > .01;
         if (moving || turningCamera) renderVehicle(dt);
         if (now - lastUiUpdate >= 100) {
           if (updateTelemetry() && modeRef.current === 'playback') { activeRef.current = false; setActive(false); clearInput(); updateTelemetry(); }
           lastUiUpdate = now;
         }
+      }
+      const wheel = steeringWheelRef.current;
+      if (steering || headingChange || wheel.angle || wheel.roadTurn) {
+        const next = nextSteeringWheel(wheel, steering, headingChange, dt);
+        steeringWheelRef.current = next;
+        if (next.angle !== wheel.angle) steeringWheelElementRef.current?.style.setProperty('--wheel-angle', `${next.angle.toFixed(1)}deg`);
       }
       frame = requestAnimationFrame(tick);
     };
@@ -326,12 +400,11 @@ export function useVehicleSimulation() {
       window.removeEventListener('resize', resize);
       roadCleanupRef.current?.(); roadCleanupRef.current = null;
       markerRef.current?.remove(); markerRef.current = null; mapRef.current = null;
-      roadLevelMarkerRef.current?.remove(); roadLevelMarkerRef.current = null;
       pressedKeys.clear();
     };
-  }, [clearInput, chooseTurn, renderVehicle, updateTelemetry]);
+  }, [clearInput, chooseTurn, renderVehicle, setKey, updateTelemetry]);
 
-  return { getSearchProximity, freeDriving, startFreeDrive, ready, mode, active, following, speed, telemetry, attachMap, configureRoute, relocate, setMode, toggle, reset, suspend, stop, explore, focusPlace, follow, overview, setSpeed, setKey, chooseTurn };
+  return { getSearchProximity, freeDriving, startFreeDrive, ready, mode, active, following, cameraView, speed, telemetry, junctionExits, attachMap, attachSteeringWheel, configureRoute, relocate, setMode, toggle, reset, suspend, stop, explore, focusPlace, follow, setCameraView, overview, setSpeed, setKey, chooseTurn };
 }
 
 

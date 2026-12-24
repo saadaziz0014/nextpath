@@ -65,8 +65,11 @@ The destination terminal requires switching direction before departing.
   app/hooks/useVehicleSimulation.ts implement road UI, map and simulation.
   lib/routes.ts handles Geocoding/Directions; lib/roadNetwork.ts and
   lib/driving.ts handle manual road traversal.
-  lib/roadVehicle.ts owns the shared road-car SVG; keep its nose pointing up
-  and its marker proportions aligned with .vehicle in app/globals.css.
+  lib/drivingCamera.ts frames the eye-height cockpit and exterior chase views.
+  RoadMiniMap uses the same vehicle telemetry and junction guides with a
+  north-up camera and its own map lifecycle.
+  lib/roadVehicle.ts owns the shared map-aligned road-car SVG and scale; keep
+  its nose pointing up and its proportions aligned with .vehicle in globals.css.
 - app/components/RailSimulator.tsx and RailMap.tsx own rail presentation and
   lifecycle. lib/rail/ separates trains, datasets, departure, track sampling,
   single/double track sections, physics, journey boundaries, cruise, consist and
@@ -95,11 +98,13 @@ updates. Do not replace animation with setInterval or rerender a heavy map for
 every frame. Interpolate track positions and smooth bearings across north by
 the shortest angle. Dispose frames, markers, listeners and audio on cleanup.
 
-- Road: W accelerates; S brakes, then reverses along driven history. A/D choose
-  connected junction exits. There is no blocking junction prompt; the driving
-  panel shows the upcoming choices and distance, and A/D commit within 50 metres.
-  Enter commits an available straight exit. Committing an exit locks A/D until
-  that junction is traversed. Forward speed is capped at 60 km/h and acceleration
+- Road: W accelerates; S brakes, then reverses along driven history. Free drive
+  reads held A/D steering when the car reaches a connected junction, with no
+  queued choice or lock. Planned drives commit A/D exits within 50 metres.
+  The driving panel shows the upcoming choices and distance.
+  Follow view marks the same connected exits that the controls can select.
+  On planned drives, Enter commits an available straight exit. Committing an
+  exit locks A/D until that junction is traversed. Forward speed is capped at 60 km/h and acceleration
   is realistic (about seven seconds from rest), not arcade-fast. Ordinary bends
   continue; no forward road means stop and wait for a legal choice. Junction
   exits are matched by driven heading, previous segment, road continuity and

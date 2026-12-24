@@ -14,6 +14,7 @@ import { approximateLocation } from '@/lib/ipLocation';
 
 // Server page/layout wrap this client-only WebGL boundary.
 const MapCanvas = dynamic(() => import('./MapCanvas'), { ssr: false });
+const RoadMiniMap = dynamic(() => import('./RoadMiniMap'), { ssr: false });
 const draft = (place: Place): PlaceDraft => ({ query: place.label, place });
 
 export default function MapSimulator() {
@@ -21,7 +22,7 @@ export default function MapSimulator() {
   const token = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
   const validToken = !!token?.startsWith('pk.') && !token.includes('your_mapbox');
   const simulation = useVehicleSimulation();
-  const { attachMap, stop, explore, suspend, relocate, configureRoute, focusPlace, startFreeDrive, freeDriving } = simulation;
+  const { attachMap, attachSteeringWheel, stop, explore, suspend, relocate, configureRoute, focusPlace, startFreeDrive, freeDriving } = simulation;
   const [start, setStart] = useState<PlaceDraft>(draft(DEFAULT_START));
   const [end, setEnd] = useState<PlaceDraft>(draft(DEFAULT_END));
   const [route, setRoute] = useState<DrivingRoute | null>(null);
@@ -154,13 +155,32 @@ export default function MapSimulator() {
   };
 
   const usable = simulation.ready && !mapError && !loadingRoute && picking === null;
+  const hasVehicle = usable && (simulation.telemetry.roadsReady || (!!route && simulation.mode === 'playback'));
+  const showDrivingView = hasVehicle && simulation.following;
+  const cockpit = showDrivingView && simulation.cameraView === 'cockpit';
   return <div data-road-simulator className="relative h-dvh min-h-[540px] w-full overflow-hidden bg-slate-950">
-    {validToken && <MapCanvas token={token!} route={route} start={route?.start ?? start.place} end={simulation.freeDriving ? null : route?.end ?? end.place} picking={!!picking} onReady={onReady} onFailure={onFailure} onInteraction={explore} onPick={mapPick} />}
+    {validToken && <MapCanvas token={token!} route={route} start={showDrivingView ? null : route?.start ?? start.place} end={simulation.freeDriving ? null : route?.end ?? end.place} picking={!!picking} followingCar={showDrivingView} cockpit={cockpit} freeSteering={freeDriving} junctionExits={showDrivingView ? simulation.junctionExits : null} onReady={onReady} onFailure={onFailure} onInteraction={explore} onPick={mapPick} />}
+    {cockpit && <div className="road-cockpit">
+      <div className="road-cockpit-roof" aria-hidden="true" />
+      <div className="road-cockpit-dash" aria-hidden="true" />
+      <div className="road-cockpit-wheel" ref={attachSteeringWheel} aria-hidden="true"><span /></div>
+      <div className="road-cockpit-speed" role="group" aria-label="Dashboard speed">
+        <span className="road-cockpit-speed-number">{Math.abs(simulation.telemetry.speedKmh).toFixed(0)}</span>
+        <span className="road-cockpit-speed-unit">km/h</span>
+        {simulation.telemetry.speedKmh < -.5 && <span className="road-cockpit-reverse" aria-label="Reverse">R</span>}
+      </div>
+    </div>}
+    {validToken && hasVehicle && <RoadMiniMap token={token!} longitude={simulation.telemetry.position[0]} latitude={simulation.telemetry.position[1]} heading={simulation.telemetry.heading}
+      route={route} exits={simulation.junctionExits} cameraView={simulation.cameraView} following={simulation.following} onCameraView={simulation.setCameraView} />}
     <RoutePlanner locating={locating} locationError={locationError} onUseLocation={useLocation} fallbackEndpoint={fallbackEndpoint} onApproximate={useApproximate} getSearchProximity={simulation.getSearchProximity} token={token ?? ''} start={start} end={end} picking={picking} loading={loadingRoute} ready={simulation.ready && !mapError} error={routeError} hasRoute={!!route} freeDriving={simulation.freeDriving} onFreeDrive={freeDrive} onEdit={edit} onSelect={selectPlace} onPick={onPick} onBuild={build} onPreset={preset} onOverview={simulation.overview} />
     {!simulation.ready && validToken && !mapError && <div role="status" className="absolute inset-0 flex items-center justify-center bg-slate-950/60"><div className="flex items-center gap-3 rounded-xl bg-slate-900 p-5"><LoaderCircle className="animate-spin text-sky-400" />Loading street map…</div></div>}
     {(!validToken || mapError) && <div role="alert" className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/90 px-6"><div className="max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-6"><AlertTriangle className="mb-3 text-amber-400" /><h2 className="text-lg font-semibold">{validToken ? 'Unable to load the map' : 'Connect your Mapbox account'}</h2><p className="mt-2 text-sm text-slate-400">{validToken ? 'Check your connection, token permissions and allowed URLs, then reload.' : 'Set NEXT_PUBLIC_MAPBOX_TOKEN to a public pk.* token in .env.local and restart the server.'}</p>{mapError && <p className="mt-3 break-words text-xs text-slate-500">{mapError}</p>}{validToken && <button onClick={() => window.location.reload()} className="mt-4 rounded-lg bg-sky-400 px-4 py-2 text-sm font-semibold text-slate-950">Retry</button>}</div></div>}
-    <PlaybackControls mode={simulation.mode} active={simulation.active} speed={simulation.speed} ready={usable && (simulation.mode === 'playback' ? !!route : simulation.telemetry.roadsReady)} freeDriving={simulation.freeDriving} following={simulation.following} route={route} {...simulation.telemetry} onMode={simulation.setMode} onToggle={simulation.toggle} onReset={simulation.reset} onSpeed={simulation.setSpeed} onFollow={simulation.follow} onKey={simulation.setKey} onStraight={() => simulation.chooseTurn(null)} />
-    {usable && simulation.active && simulation.mode === 'drive' && <TouchDpad mode="road" active={simulation.active} onAccelerate={pressed => simulation.setKey('w', pressed)} onBrake={pressed => simulation.setKey('s', pressed)} onLeft={() => simulation.chooseTurn('left')} onRight={() => simulation.chooseTurn('right')} leftDisabled={simulation.telemetry.turnLocked} rightDisabled={simulation.telemetry.turnLocked} />}
+    <PlaybackControls mode={simulation.mode} active={simulation.active} speed={simulation.speed} ready={usable && (simulation.mode === 'playback' ? !!route : simulation.telemetry.roadsReady)} freeDriving={simulation.freeDriving} dashboardSpeed={cockpit} following={simulation.following} route={route} {...simulation.telemetry} onMode={simulation.setMode} onToggle={simulation.toggle} onReset={simulation.reset} onSpeed={simulation.setSpeed} onFollow={simulation.follow} onKey={simulation.setKey} onStraight={() => simulation.chooseTurn(null)} />
+    {usable && simulation.active && simulation.mode === 'drive' && <TouchDpad mode="road" active={simulation.active} onAccelerate={pressed => simulation.setKey('w', pressed)} onBrake={pressed => simulation.setKey('s', pressed)}
+      onSteer={freeDriving ? (direction, pressed) => simulation.setKey(direction === 'left' ? 'a' : 'd', pressed) : undefined}
+      onLeft={() => simulation.chooseTurn('left')} onRight={() => simulation.chooseTurn('right')}
+      leftDisabled={!simulation.telemetry.roadsReady || (!freeDriving && !simulation.telemetry.openTurns.includes('left'))}
+      rightDisabled={!simulation.telemetry.roadsReady || (!freeDriving && !simulation.telemetry.openTurns.includes('right'))} />}
   </div>;
 }
 

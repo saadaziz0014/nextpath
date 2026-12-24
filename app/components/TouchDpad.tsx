@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import type { SteeringDirection } from '@/lib/driving';
 import {
   ChevronUp,
   ChevronDown,
@@ -42,6 +43,7 @@ export interface TouchDpadProps {
   onLeft?: () => void;
   /** D key press (road turn right) */
   onRight?: () => void;
+  onSteer?: (direction: SteeringDirection, pressed: boolean) => void;
 
   /** Extra disabled checks */
   upDisabled?: boolean;
@@ -75,6 +77,7 @@ function HoldButton({
   disabled,
   className = '',
   badge,
+  keyboard = false,
 }: {
   label: string;
   icon: React.ReactNode;
@@ -82,6 +85,7 @@ function HoldButton({
   disabled?: boolean;
   className?: string;
   badge?: string;
+  keyboard?: boolean;
 }) {
   return (
     <button
@@ -99,6 +103,13 @@ function HoldButton({
       onPointerUp={() => onPress(false)}
       onPointerCancel={() => onPress(false)}
       onLostPointerCapture={() => onPress(false)}
+      onKeyDown={keyboard ? event => {
+        if (event.key !== ' ' && event.key !== 'Enter') return;
+        event.preventDefault();
+        if (!event.repeat) onPress(true);
+      } : undefined}
+      onKeyUp={keyboard ? event => { if (event.key === ' ' || event.key === 'Enter') onPress(false); } : undefined}
+      onBlur={keyboard ? () => onPress(false) : undefined}
     >
       {icon}
       {badge && <span className="touch-dpad-badge">{badge}</span>}
@@ -143,6 +154,15 @@ function TapButton({
   );
 }
 
+function RoadTurnButton({ direction, disabled, onTurn, onSteer }: { direction: SteeringDirection; disabled?: boolean; onTurn?: () => void; onSteer?: TouchDpadProps['onSteer'] }) {
+  const badge = direction === 'left' ? 'A' : 'D';
+  const Icon = direction === 'left' ? ChevronLeft : ChevronRight;
+  const icon = <Icon size={28} strokeWidth={3} />;
+  return onSteer
+    ? <HoldButton label={`Steer ${direction} (hold ${badge})`} badge={badge} icon={icon} disabled={disabled} onPress={pressed => onSteer(direction, pressed)} keyboard />
+    : <TapButton label={`Turn ${direction} at junction (${badge})`} badge={badge} icon={icon} disabled={disabled} onClick={() => onTurn?.()} />;
+}
+
 export default function TouchDpad(props: TouchDpadProps) {
   const {
     mode,
@@ -151,6 +171,7 @@ export default function TouchDpad(props: TouchDpadProps) {
     onBrake,
     onLeft,
     onRight,
+    onSteer,
     upDisabled,
     downDisabled,
     leftDisabled,
@@ -187,7 +208,7 @@ export default function TouchDpad(props: TouchDpadProps) {
     );
   }
 
-  const showLateral = mode === 'road' && !!onLeft && !!onRight;
+  const showLateral = mode === 'road' && (!!onSteer || (!!onLeft && !!onRight));
   const showRailActions = mode === 'rail' && (!!onCruise || !!onReverser || !!onHorn);
   const showTransitActions = mode === 'transit' && (!!onDoors || !!onAutomatic || !!onHorn);
 
@@ -200,7 +221,7 @@ export default function TouchDpad(props: TouchDpadProps) {
         </span>
         <button
           type="button"
-          onClick={() => setMinimized(true)}
+          onClick={() => { onSteer?.('left', false); onSteer?.('right', false); setMinimized(true); }}
           aria-label="Minimize touch controls"
           className="touch-dpad-min-btn"
         >
@@ -302,13 +323,7 @@ export default function TouchDpad(props: TouchDpadProps) {
           {showLateral && (
             /* Left arrow — Turn left / A */
             <div className="touch-dpad-left">
-              <TapButton
-                label="Turn left at junction (A)"
-                badge="A"
-                icon={<ChevronLeft size={28} strokeWidth={3} />}
-                onClick={() => onLeft!()}
-                disabled={!active || leftDisabled}
-              />
+              <RoadTurnButton direction="left" onTurn={onLeft} onSteer={onSteer} disabled={!active || leftDisabled} />
             </div>
           )}
 
@@ -327,13 +342,7 @@ export default function TouchDpad(props: TouchDpadProps) {
           {showLateral && (
             /* Right arrow — Turn right / D */
             <div className="touch-dpad-right">
-              <TapButton
-                label="Turn right at junction (D)"
-                badge="D"
-                icon={<ChevronRight size={28} strokeWidth={3} />}
-                onClick={() => onRight!()}
-                disabled={!active || rightDisabled}
-              />
+              <RoadTurnButton direction="right" onTurn={onRight} onSteer={onSteer} disabled={!active || rightDisabled} />
             </div>
           )}
         </div>
