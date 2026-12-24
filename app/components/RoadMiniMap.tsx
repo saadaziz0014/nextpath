@@ -3,7 +3,6 @@
 import { memo, useState } from 'react';
 import Map, { Layer, Marker, Source } from 'react-map-gl';
 import { Navigation2 } from 'lucide-react';
-import type { RoadCameraView } from '@/lib/drivingCamera';
 import type { JunctionExit } from '@/lib/roadNetwork';
 import type { DrivingRoute } from '@/lib/routes';
 import RoadJunctionGuides from './RoadJunctionGuides';
@@ -15,14 +14,14 @@ interface Props {
   heading: number;
   route: DrivingRoute | null;
   exits: JunctionExit[];
-  cameraView: RoadCameraView;
-  following: boolean;
-  onCameraView: (view: RoadCameraView) => void;
+  cockpit: boolean;
+  junctionHint?: string;
+  onStraight?: () => void;
 }
 
-export default memo(function RoadMiniMap({ token, longitude, latitude, heading, route, exits, cameraView, following, onCameraView }: Props) {
+export default memo(function RoadMiniMap({ token, longitude, latitude, heading, route, exits, cockpit, junctionHint, onStraight }: Props) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
-  return <aside className="road-minimap overflow-hidden rounded-2xl border border-slate-700 bg-slate-950 shadow-xl" aria-label="Mini-map">
+  return <aside className={`road-minimap ${cockpit ? 'road-minimap-dashboard' : ''} overflow-hidden rounded-xl border border-slate-700 bg-slate-950 shadow-xl`} aria-label="Mini-map">
     <div className="road-minimap-map relative bg-slate-900">
       <Map mapboxAccessToken={token} mapStyle="mapbox://styles/mapbox/light-v11" interactive={false}
         longitude={longitude} latitude={latitude} zoom={16.8} pitch={0} bearing={0} style={{ width: '100%', height: '100%' }}
@@ -38,11 +37,9 @@ export default memo(function RoadMiniMap({ token, longitude, latitude, heading, 
       {status === 'ready' ? <span aria-label="North is up" className="pointer-events-none absolute right-2 top-2 rounded bg-slate-950 px-1.5 py-0.5 text-[10px] font-bold text-white">N</span> :
         <p role="status" className="absolute inset-0 grid place-items-center bg-slate-900 px-2 text-center text-xs text-slate-300">{status === 'loading' ? 'Loading mini-map…' : 'Mini-map unavailable'}</p>}
     </div>
-    <div role="group" aria-label="Driving camera" className="grid grid-cols-2 gap-1 p-1">
-      {(['cockpit', 'chase'] as const).map(view => <button key={view} type="button" aria-pressed={following && cameraView === view}
-        onClick={() => onCameraView(view)} className="rounded-lg px-1 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 aria-pressed:bg-slate-700 aria-pressed:text-sky-200">
-        {view === 'cockpit' ? 'Cockpit' : 'Chase'}
-      </button>)}
-    </div>
+    {(junctionHint || onStraight) && <div className="road-console-guidance">
+      {junctionHint && <p>{junctionHint}</p>}
+      {onStraight && <button type="button" onClick={onStraight} className="rounded-md border border-slate-600 px-2 text-sky-200">Straight</button>}
+    </div>}
   </aside>;
 });

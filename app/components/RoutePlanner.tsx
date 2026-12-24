@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { ChevronDown, ChevronUp, Crosshair, Globe, LocateFixed, LoaderCircle, Search, X } from 'lucide-react';
 import type { Coordinate } from '@/lib/routeData';
 import { searchPlaces, type Place } from '@/lib/routes';
@@ -55,23 +56,28 @@ function ApproximateAction({ endpoint, disabled, onApproximate }: { endpoint: En
 }
 
 interface Props {
+  expanded: boolean; onExpanded: (expanded: boolean) => void;
   locating: Endpoint | null; locationError: string | null; onUseLocation: (endpoint: Endpoint) => void;
   fallbackEndpoint: Endpoint | null; onApproximate: (endpoint: Endpoint) => void;
   getSearchProximity: () => Coordinate;
   token: string; start: PlaceDraft; end: PlaceDraft; picking: Endpoint | null;
-  freeDriving: boolean; onFreeDrive: () => void;
+  onFreeDrive: () => void;
   loading: boolean; ready: boolean; error: string | null; hasRoute: boolean;
   onEdit: (endpoint: Endpoint, query: string) => void;
   onSelect: (endpoint: Endpoint, place: Place) => void;
   onPick: (endpoint: Endpoint | null) => void;
   onBuild: () => void; onPreset: () => void; onOverview: () => void;
 }
-export default function RoutePlanner({ locating, locationError, onUseLocation, fallbackEndpoint, onApproximate, getSearchProximity, token, start, end, picking, loading, ready, error, hasRoute, freeDriving, onFreeDrive, onEdit, onSelect, onPick, onBuild, onPreset, onOverview }: Props) {
+export default function RoutePlanner({ locating, locationError, onUseLocation, fallbackEndpoint, onApproximate, getSearchProximity, token, start, end, picking, loading, ready, error, hasRoute, onFreeDrive, onEdit, onSelect, onPick, onBuild, onPreset, onOverview, expanded, onExpanded: setExpanded }: Props) {
   const [country, setCountry] = useState<'pk' | 'worldwide'>('pk');
-  const [expanded, setExpanded] = useState(false);
-  return <section aria-label="Route planner" className="glass absolute left-3 right-14 top-3 z-20 rounded-2xl sm:left-6 sm:right-auto sm:top-6 sm:w-96">
-    <button onClick={() => setExpanded(value => !value)} aria-expanded={expanded} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"><div><p className="text-sm font-semibold">NextPath <span className="ml-2 text-xs font-normal text-sky-300">{freeDriving ? 'Free drive' : 'Plan a journey'}</span></p><p className="mt-1 truncate text-[11px] text-slate-400">{start.place?.label ?? 'Choose start'}{!freeDriving && <> → {end.place?.label ?? 'Choose destination'}</>}</p></div>{expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}</button>
-    {expanded && <div className="route-planner-fields max-h-[calc(100dvh-470px)] space-y-3 overflow-y-auto border-t border-slate-700/60 p-4">
+  return <section aria-label="Route planner" className="road-journey">
+    <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls={expanded ? 'road-journey-panel' : undefined} className="road-sidebar-button glass">Journey {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
+    {expanded && <div id="road-journey-panel" className="road-sidebar-panel glass space-y-3 overflow-y-auto rounded-2xl p-4">
+      <nav aria-label="Transport modes" className="flex flex-wrap gap-2 border-b border-slate-700 pb-2 text-xs">
+        <Link href="/rail" className="rounded-lg px-2 py-2 text-emerald-300 hover:bg-slate-800">Pakistan Rail</Link>
+        <Link href="/metro" className="rounded-lg px-2 py-2 text-orange-300 hover:bg-slate-800">Orange Line</Link>
+        <Link href="/metrobus" className="rounded-lg px-2 py-2 text-rose-300 hover:bg-slate-800">Metrobus</Link>
+      </nav>
       <label className="flex items-center justify-between gap-2 text-xs text-slate-300">Search region<select aria-label="Search region" value={country} onChange={event => setCountry(event.target.value as 'pk' | 'worldwide')} className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-2"><option value="pk">Pakistan</option><option value="worldwide">Worldwide</option></select></label>
       <p className="text-[11px] text-slate-400">Nearby results are prioritized using the map view. Add a city name for a distant place.</p>
       <PlaceSearch locating={locating === 'start'} onUseLocation={() => onUseLocation('start')} key={`${country}-start`} country={country} getSearchProximity={getSearchProximity} label="Start" draft={start} token={token} disabled={!ready || loading} onEdit={query => onEdit('start', query)} onSelect={place => onSelect('start', place)} onPick={() => { onPick('start'); setExpanded(false); }} />

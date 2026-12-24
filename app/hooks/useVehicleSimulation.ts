@@ -4,21 +4,25 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import mapboxgl, { type Map as MapboxMap, type Marker } from 'mapbox-gl';
 import { distance } from '@turf/turf';
 import { RoadNetwork, TURN_CONTROLS, TURN_SELECTION_METERS, type RoadCursor, type Turn, type JunctionDecision, type JunctionExit } from '@/lib/roadNetwork';
-import { DEFAULT_START, sampleDrivingRoute, type DrivingRoute, type Place } from '@/lib/routes';
+import { DEFAULT_START, matchDrivingRoute, routeGuidance, sampleDrivingRoute, type DrivingRoute, type Place } from '@/lib/routes';
 import { heldSteering, isDrivingKey, nextSteeringWheel, nextVelocity, type DriveKey, type RoadVehicleState, type SteeringDirection, type SteeringWheelState } from '@/lib/driving';
 import { smoothBearing } from '@/lib/simulation';
 import { roadCarSvg, roadCarWidthPixels } from '@/lib/roadVehicle';
 import type { PlaybackSpeed } from '@/lib/routeData';
 import type { RoadLevel } from '@/lib/roadLevel';
+import type { NavigationUpdate } from './useNavigationVoice';
 import { cockpitCameraPadding, cockpitLookAheadHeading, drivingCameraPadding, drivingCameraOptions, COCKPIT_CAMERA, ROAD_OVERVIEW_CAMERA, type RoadCameraView } from '@/lib/drivingCamera';
 
 export type SimulationMode = 'drive' | 'playback';
 const INITIAL_VEHICLE: RoadVehicleState = { position: DEFAULT_START.coordinate, heading: 180, velocity: 0, traveledKm: 0, routeKm: 0 };
-interface Telemetry { roadLevel: RoadLevel | null; speedKmh: number; traveledKm: number; remainingKm: number | null; progress: number; arrived: boolean; position: [number, number]; heading: number; junctionHint: string; openTurns: Turn[]; roadName: string; roadsReady: boolean }
-const INITIAL_TELEMETRY: Telemetry = { roadLevel: null, speedKmh: 0, traveledKm: 0, remainingKm: null, progress: 0, arrived: false, position: DEFAULT_START.coordinate, heading: INITIAL_VEHICLE.heading, junctionHint: '', openTurns: [], roadName: '', roadsReady: false };
+interface Telemetry { roadLevel: RoadLevel | null; speedKmh: number; traveledKm: number; remainingKm: number | null; progress: number; arrived: boolean; position: [number, number]; heading: number; junctionHint: string; navigationHint: string; openTurns: Turn[]; roadName: string; roadsReady: boolean }
+const INITIAL_TELEMETRY: Telemetry = { roadLevel: null, speedKmh: 0, traveledKm: 0, remainingKm: null, progress: 0, arrived: false, position: DEFAULT_START.coordinate, heading: INITIAL_VEHICLE.heading, junctionHint: '', navigationHint: '', openTurns: [], roadName: '', roadsReady: false };
 const INITIAL_VIEWPORT = { width: 1280, height: 800, controlsTop: 400, controlsRight: 408, plannerBottom: 100 };
 
-export function useVehicleSimulation() {
+/** Both voice callbacks must be stable: the animation loop depends on them. */
+interface NavigationListener { update: (state: NavigationUpdate) => void; reset: () => void }
+
+export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }: NavigationListener) {
   const [freeDriving, setFreeDriving] = useState(false);
   const freeDriveRef = useRef(false);
   const [ready, setReady] = useState(false);
@@ -78,6 +82,15 @@ export function useVehicleSimulation() {
     const remainingKm = route ? modeRef.current === 'drive' ? distance(state.position, route.end.coordinate) : Math.max(0, route.distanceKm - routeDistanceRef.current) : null;
     const arrived = !!route && (modeRef.current === 'drive' ? remainingKm! < .015 : routeDistanceRef.current >= route.distanceKm);
     const cursor = modeRef.current === 'drive' ? cursorRef.current : null;
+    let navigationHint = '';
+    if (route?.maneuvers.length) {
+      const km = modeRef.current === 'playback' ? routeDistanceRef.current : cursor ? matchDrivingRoute(route, state.position, state.heading, routeDistanceRef.current) : null;
+      if (km !== null) routeDistanceRef.current = km;
+      navigationHint = routeGuidance(route, km);
+      // Playback stops itself on arrival, which must not cut off that prompt.
+      const finished = modeRef.current === 'playback' && arrived;
+      updateVoice({ route, km, located: modeRef.current === 'playback' || !!cursor, arrived, speedMps: state.velocity, now: performance.now(), paused: (!activeRef.current && !finished) || suspendedRef.current || document.hidden });
+    }
     const network = networkRef.current;
     if (cursor && cameraViewRef.current === 'cockpit' && followRef.current) {
       cockpitHeadingRef.current = cockpitLookAheadHeading(network, cursor, state);
@@ -101,9 +114,9 @@ export function useVehicleSimulation() {
       const distance = junction.meters < 1 ? 'At junction' : `Junction in ${Math.ceil(junction.meters)} m`;
       junctionHint = `${distance} · ${turns.map(turn => `${freeDrive && turn === 'straight' ? 'W' : TURN_CONTROLS[turn]} ${turn}`).join(' / ')}`;
     } else if (junction && !junctionHint) junctionHint = 'Road ends ahead. Brake or reverse.';
-    setTelemetry({ roadLevel: road?.roadLevel ?? null, junctionHint, openTurns, roadName: road?.name ?? '', roadsReady: !!cursor, speedKmh: state.velocity * 3.6, traveledKm: state.traveledKm, remainingKm, progress: route ? Math.min(100, routeDistanceRef.current / route.distanceKm * 100) : 0, arrived, position: state.position, heading: state.heading });
+    setTelemetry({ roadLevel: road?.roadLevel ?? null, junctionHint, navigationHint, openTurns, roadName: road?.name ?? '', roadsReady: !!cursor, speedKmh: state.velocity * 3.6, traveledKm: state.traveledKm, remainingKm, progress: route ? Math.min(100, routeDistanceRef.current / route.distanceKm * 100) : 0, arrived, position: state.position, heading: state.heading });
     return arrived;
-  }, []);
+  }, [updateVoice]);
 
   const resizeVehicle = useCallback(() => {
     const map = mapRef.current;
@@ -181,23 +194,18 @@ export function useVehicleSimulation() {
     defaultFieldOfViewRef.current = map.getVerticalFieldOfView();
     const container = map.getContainer();
     const simulator = container.closest<HTMLElement>('[data-road-simulator]');
-    const controls = simulator?.querySelector('[aria-label^="Driving controls"]');
-    const planner = simulator?.querySelector('[aria-label="Route planner"]');
     const measureCamera = () => {
       const bounds = container.getBoundingClientRect();
-      const controlBounds = controls?.getBoundingClientRect();
-      const plannerBounds = planner?.getBoundingClientRect();
-      const viewport = { width: bounds.width, height: bounds.height, controlsTop: controlBounds ? controlBounds.top - bounds.top : bounds.height, controlsRight: controlBounds ? controlBounds.right - bounds.left : 0, plannerBottom: plannerBounds ? plannerBounds.bottom - bounds.top : 0 };
+      const mobile = bounds.width < 1024;
+      const dock = mobile ? simulator?.querySelector('.touch-dpad')?.getBoundingClientRect() : null;
+      const viewport = { width: bounds.width, height: bounds.height, controlsTop: dock?.height ? dock.top - bounds.top : bounds.height, controlsRight: mobile ? bounds.width : 0, plannerBottom: 0 };
       const cockpit = cockpitCameraPadding(viewport);
       cameraLayoutRef.current = { chase: drivingCameraPadding(viewport), cockpit };
-      simulator?.style.setProperty('--cockpit-center', `calc(50% + ${(cockpit.left - cockpit.right) / 2}px)`);
       simulator?.style.setProperty('--cockpit-bottom', `${cockpit.bottom}px`);
       renderVehicle();
     };
     const cameraObserver = new ResizeObserver(measureCamera);
     cameraObserver.observe(container);
-    if (controls) cameraObserver.observe(controls);
-    if (planner) cameraObserver.observe(planner);
     measureCameraRef.current = measureCamera;
     map.keyboard.disable(); // Mapbox keyboard movement must not compete with driving.
     markerRef.current?.remove();
@@ -226,6 +234,7 @@ export function useVehicleSimulation() {
 
   const reset = useCallback(() => {
     clearInput();
+    resetVoice();
     stateRef.current = { ...startRef.current, position: [...startRef.current.position] };
     decisionRef.current = null;
     routeDistanceRef.current = 0; cursorRef.current = null; blockedRef.current = null;
@@ -234,7 +243,7 @@ export function useVehicleSimulation() {
     setActive(activeRef.current);
     updateTelemetry();
     renderVehicle(0, true);
-  }, [clearInput, initializeRoad, renderVehicle, updateTelemetry]);
+  }, [clearInput, initializeRoad, renderVehicle, resetVoice, updateTelemetry]);
 
   const configureRoute = useCallback((route: DrivingRoute) => {
     freeDriveRef.current = false; setFreeDriving(false);

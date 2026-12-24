@@ -17,6 +17,8 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 }
 .road-cockpit {
   --dash-floor: clamp(14px, var(--cockpit-bottom, 40px), 24dvh);
+  --driver-seat: 79%;
+  --wheel-width: clamp(96px, 14vw, 186px);
   position: absolute; inset: 0; pointer-events: none; z-index: 1;
 }
 .road-cockpit-roof {
@@ -26,14 +28,14 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
   box-shadow: inset 0 2px #b7d0df35;
 }
 .road-cockpit-dash {
-  position: absolute; inset: auto -4% 0; height: calc(var(--dash-floor) + clamp(42px, 7dvh, 68px));
+  position: absolute; inset: auto -4% 0; height: max(148px, calc(var(--dash-floor) + 62px));
   border-radius: 49% 49% 0 0 / 23px 23px 0 0; border-top: 2px solid #586673;
   background: linear-gradient(#37434d, #1f2a32 17px, #111921 42px, #0c141b);
   box-shadow: 0 -5px 16px #05101838;
 }
 .road-cockpit-wheel {
-  position: absolute; left: var(--cockpit-center, 50%); bottom: calc(var(--dash-floor) - clamp(32px, 4.8dvh, 56px));
-  width: clamp(90px, 16vw, 206px); aspect-ratio: 1; transform: translateX(-50%) rotate(var(--wheel-angle, 0deg));
+  position: absolute; left: var(--driver-seat); bottom: calc(var(--dash-floor) - clamp(32px, 4.8dvh, 56px));
+  width: var(--wheel-width); aspect-ratio: 1; transform: translateX(-50%) rotate(var(--wheel-angle, 0deg));
   border: clamp(9px, 1.3vw, 17px) solid #182127; border-radius: 50%;
   box-shadow: 0 2px 5px #020608a0, inset 0 2px 3px #adbabc80, 0 -2px 0 #677781;
   background: linear-gradient(#3d4b54, #28363f) center bottom / 16% 52% no-repeat,
@@ -44,7 +46,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
   background: linear-gradient(#34414b, #171f27);
 }
 .road-cockpit-speed {
-  position: absolute; left: min(calc(var(--cockpit-center, 50%) + clamp(63px, 10vw, 142px)), calc(100% - 107px));
+  position: absolute; right: calc(100% - var(--driver-seat) + var(--wheel-width) / 2 + 9px);
   bottom: calc(var(--dash-floor) + 28px); display: flex; align-items: baseline; gap: 5px;
   min-width: 94px; padding: 5px 9px; border-radius: 8px; border: 1px solid #506976;
   background: linear-gradient(#192e39, #0b1922); color: #ecfeff; box-shadow: 0 3px 7px #0818208c;
@@ -52,17 +54,39 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 .road-cockpit-speed-number { font-size: clamp(23px, 3vw, 36px); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .road-cockpit-speed-unit { font-size: 10px; color: #b9dbe5; }
 .road-cockpit-reverse { font-size: 11px; font-weight: 700; color: #fbbf24; }
-.road-minimap { position: absolute; top: 68px; right: 60px; z-index: 12; width: clamp(194px, 19vw, 264px); }
+.road-minimap { position: absolute; top: 68px; right: 56px; z-index: 12; width: clamp(140px, 15vw, 200px); }
+.road-minimap-dashboard { top: auto; bottom: 20px; right: auto; left: 50%; transform: translateX(-50%); width: clamp(148px, 18vw, 226px); padding: 4px; border: 2px solid #54636e; background: #141e26; }
+.road-minimap-dashboard .road-minimap-map { aspect-ratio: 2.5; overflow: hidden; border-radius: 5px; }
+.road-console-guidance { padding: 5px 4px 2px; color: #e0f2fe; font-size: 11px; line-height: 1.3; }
+.road-console-guidance button { min-height: 36px; width: 100%; margin-top: 4px; }
 .road-minimap-map { aspect-ratio: 1.28; }
 .road-minimap-car { width: 23px; height: 23px; }
-.road-minimap button { min-height: 32px; }
+.road-sidebar { position: absolute; inset: 0; z-index: 32; display: flex; justify-content: flex-end; align-items: flex-start; gap: 5px; padding: 12px 56px 0 8px; pointer-events: none; }
+.road-sidebar :is(button, a, input, select, .road-sidebar-panel, .road-junction-status) { pointer-events: auto; }
+.road-sidebar-button { display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+.road-sidebar-panel, .road-journey > [role] { position: absolute; top: 64px; right: 12px; max-width: calc(100% - 24px); width: 360px; }
+.road-sidebar-panel { max-height: min(67dvh, calc(100dvh - 136px)); overscroll-behavior: contain; }
+.road-journey > [role] { background: #0f172a; border-radius: 12px; }
+.road-junction-status { position: absolute; bottom: 58px; left: 18px; max-width: calc(100% - 36px); }
+.road-control-button { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; }
 @media (max-width: 1023px) {
+  .road-cockpit { --driver-seat: 83%; --wheel-width: clamp(66px, 18vw, 130px); }
   .road-cockpit-wheel { bottom: calc(var(--dash-floor) - 3px); }
-  .road-minimap { top: calc(max(8px, env(safe-area-inset-top)) + 128px); right: 8px; width: clamp(142px, 37vw, 200px); }
-  .road-minimap button { min-height: 44px; }
+  .road-minimap { top: 68px; right: 50px; width: clamp(118px, 31vw, 170px); }
+  .road-minimap-dashboard { top: auto; right: auto; left: 50%; bottom: calc(var(--road-dock-space, 0px) + 8px); width: clamp(124px, 43vw, 204px); }
+  .road-minimap-dashboard .road-minimap-map { aspect-ratio: 2.75; }
+  .road-cockpit-dash { height: max(calc(var(--road-dock-space, 0px) + 114px), calc(var(--dash-floor) + 56px)); }
+  .road-cockpit-speed { left: var(--driver-seat); right: auto; transform: translateX(-50%); bottom: calc(var(--dash-floor) + var(--wheel-width) - 28px); min-width: 0; white-space: nowrap; padding: 3px 5px; gap: 3px; }
+  .road-cockpit-speed-number { font-size: clamp(17px, 3vw, 25px); }
+  .road-cockpit-speed-unit { font-size: 8px; }
+  .road-console-guidance button { min-height: 44px; }
+  .road-sidebar { padding-right: 8px; }
+  [data-road-simulator] > .mapboxgl-map .mapboxgl-ctrl-top-right { top: 58px; }
+  .road-junction-status { left: 8px; bottom: calc(var(--road-dock-space, 0px) + 90px); max-width: calc(100% - 16px); }
+  .road-sidebar-panel { max-height: min(66dvh, calc(100dvh - var(--road-dock-space, 0px) - 82px)); }
 }
-@media (max-width: 365px) {
-  .road-minimap { top: calc(max(8px, env(safe-area-inset-top)) + 166px); }
+@media (max-width: 480px) {
+  .road-toolbar-speed { position: absolute; bottom: calc(var(--road-dock-space, 0px) + 44px); left: 8px; border-radius: 8px; background: #0f172a; }
 }
 @media (max-width: 1023px) and (max-height: 500px) {
   .road-minimap-map { aspect-ratio: 1.8; }
@@ -262,9 +286,6 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
   .touch-dpad-btn, .touch-dpad-btn-sm { width: 48px; height: 48px; }
   .touch-dpad-pill { min-height: 48px; }
   [data-road-simulator], [data-rail-simulator] { min-height: 0; }
-  [data-road-simulator] [aria-label="Route planner"] {
-    top: max(8px, env(safe-area-inset-top)); left: 8px; right: 56px; width: auto;
-  }
   [aria-label="Route planner"] > button > div { min-width: 0; }
   [aria-label="Route planner"] > button > svg { flex-shrink: 0; }
   [data-road-simulator] .route-planner-fields {
@@ -276,19 +297,25 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
     gap: 4px 12px; padding: 4px 12px;
   }
   main > nav[aria-label="Transport modes"] a { display: flex; align-items: center; min-height: 40px; }
-  [data-road-simulator] [aria-label="Driving controls"],
-  [data-road-simulator] [aria-label="Driving controls (compact)"],
   [data-rail-simulator] [aria-label="Train controls"],
   [data-rail-simulator] [aria-label="Train HUD (compact)"] {
     left: 8px; right: 8px; width: auto; max-width: none; bottom: 24px;
     max-height: calc(100dvh - 220px); overscroll-behavior: contain;
   }
-  [data-road-simulator]:has(.touch-dpad) [aria-label^="Driving controls"],
   [data-rail-simulator]:has(.touch-dpad) [aria-label="Train controls"],
   [data-rail-simulator]:has(.touch-dpad) [aria-label="Train HUD (compact)"] {
     bottom: calc(var(--drive-dock) + 8px);
     max-height: max(80px, calc(100dvh - var(--drive-dock) - 220px));
   }
+  [data-road-simulator]:has(.touch-dpad) { --road-dock-space: calc(62px + env(safe-area-inset-bottom, 0px)); }
+  .road-control-button { min-width: 44px; }
+  .touch-dpad-road { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .touch-dpad-road .touch-dpad-bar { display: contents; }
+  .touch-dpad-road .touch-dpad-label { display: none; }
+  .touch-dpad-road .touch-dpad-min-btn { order: 1; flex: 0 0 44px; }
+  .touch-dpad-road .touch-dpad-cross { gap: 5px; }
+  .touch-dpad-road .touch-dpad-left, .touch-dpad-road .touch-dpad-right { order: 1; }
+  .touch-dpad-road .touch-dpad-left { margin-left: clamp(6px, 4vw, 32px); }
   [data-road-simulator] [aria-label="Upcoming junction"] {
     top: 140px; left: 8px; right: 56px; width: auto; padding: 10px;
     max-height: 28dvh; overflow-y: auto;
@@ -300,8 +327,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
   [data-rail-simulator] > div.glass a { margin-left: 0; min-height: 40px; display: flex; align-items: center; }
   [data-rail-simulator] [aria-label="Train controls"] button,
   [data-road-simulator] section button { min-height: 44px; }
-  [data-rail-simulator] [aria-label="Train controls"] .sm\:hidden,
-  [data-road-simulator] [aria-label="Driving controls"] .sm\:hidden { display: block; }
+  [data-rail-simulator] [aria-label="Train controls"] .sm\:hidden { display: block; }
   [data-rail-simulator] [aria-label="Train HUD (compact)"] { display: flex; }
   [data-rail-simulator] [aria-label="Train controls"].hidden { display: none; }
 }
@@ -331,10 +357,8 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 }
 
 @media (max-width: 1023px) and (max-height: 500px) {
-  [data-road-simulator] [aria-label="Driving controls"],
   [data-rail-simulator] [aria-label="Train controls"] { top: 112px; max-height: none; }
   [data-road-simulator] [aria-label="Upcoming junction"] { left: 52%; top: 112px; max-height: calc(100dvh - 230px); }
-  [data-road-simulator] [aria-label="Driving controls"] { right: 50%; }
   [data-road-simulator] .route-planner-fields { max-height: calc(100dvh - 100px); }
 }
 

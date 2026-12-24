@@ -82,7 +82,8 @@ certified current timetables.
 
 ### Choose a journey
 
-1. Expand **Plan a journey**.
+1. Open **Journey** in the upper right. The same panel links to Pakistan Rail,
+   Orange Line and Metrobus.
 2. Search for a starting place and select a result, or pick a point on the map.
    Coordinate input accepts `latitude, longitude`, such as `31.5204, 74.3587`.
 3. Choose **Free drive from start** to drive without a destination. The car
@@ -146,6 +147,17 @@ them with the driving keys. On a planned drive, choose an available exit
 within 50 metres with A, D, Enter, or the on-screen controls. The selection
 stays highlighted and locked until the car crosses the junction. W and S
 remain available while the choice is locked.
+On planned drives and during route playback, the mini-map displays the next
+Directions maneuver and distance along the blue route. Manual driving shows
+an off-route hint if the car leaves that route. Free drive shows local junctions.
+
+Planned drives and playback also speak recorded directions at 500, 100 and 50
+metres, on arrival, and after about two seconds off the route. Fast playback
+skips distances it has no time to say. The recording has no road names, so the
+mini-map keeps the full instruction. The speaker button in the toolbar (inside
+**Controls** on phones) mutes the voice; pausing or hiding the tab silences it.
+Free drive has no spoken directions.
+
 Ordinary bends follow the road. At a junction without a forward continuation,
 the car waits for an available turn. Reset or a mode change clears the choice.
 The car reaches its 60 km/h limit from rest in about seven seconds.
@@ -182,14 +194,21 @@ Playback follows the planned geometry at a **60 km/h base speed** with
 On-screen driving controls support touch; editable fields do not drive the car.
 Focus loss and tab hiding clear road input and suspend motion.
 
+The upper-right **Controls** bar keeps pause, follow and reset within reach.
+Open **Controls** for camera and mode selection, distance and playback
+settings. On phones, acceleration and braking sit to the left of the steering
+buttons in a single touch row. The junction hint stays near the lower edge.
+
 Road driving opens in **Cockpit**, an eye-height view with a live speedometer
 in km/h. The steering wheel turns with held steering and follows the car
 through bends. The camera looks into connected bends as the car follows the
-road. The north-up mini-map follows the sedan's position and heading, traces
+road. The steering wheel is on the right, with the speedometer next to it
+or above the hub on narrow screens. The centred dashboard mini-map shows
+the junction countdown, follows the sedan's position and heading, and traces
 upcoming exits, and shows the planned route when there is one. Both maps use
 Mapbox tiles.
 
-Choose **Chase** beneath the mini-map to follow behind the blue sedan at zoom
+Choose **Chase** in **Controls** to follow behind the blue sedan at zoom
 19.75 and pitch 75. Nearby buildings use heights from the map tiles where
 available. Both views adapt to the planner and controls. Drag or rotate the
 main map to explore, then use **Follow car** or select a camera to return.

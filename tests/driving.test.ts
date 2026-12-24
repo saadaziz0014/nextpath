@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { distance } from '@turf/turf';
 import { heldSteering, isDrivingKey, nextSteeringWheel, nextVelocity, ROAD_SPEED_LIMIT_KMH } from '../lib/driving';
 import { RoadNetwork } from '../lib/roadNetwork';
-import { createDrivingRoute, sampleDrivingRoute, searchPlaces, fetchDrivingRoute, DEFAULT_START, DEFAULT_END } from '../lib/routes';
+import { createDrivingRoute, sampleDrivingRoute, searchPlaces, fetchDrivingRoute, matchDrivingRoute, routeGuidance, DEFAULT_START, DEFAULT_END } from '../lib/routes';
 import type { Coordinate } from '../lib/routeData';
 import type { Feature, LineString } from 'geojson';
 const road = (coordinates: Coordinate[], properties = {}): Feature<LineString> => ({ type: 'Feature', properties: { class: 'street', ...properties }, geometry: { type: 'LineString', coordinates } });
@@ -286,6 +286,33 @@ test('Directions uses returned road geometry and snapped endpoints', async () =>
     assert.deepEqual(route.start.coordinate, coordinates[0]);
     assert.deepEqual(route.end.coordinate, coordinates.at(-1));
     assert.equal(route.durationSeconds, 300);
+  } finally { globalThis.fetch = original; }
+});
+
+test('planned route guidance counts down to the returned maneuver and clears it when passed', async () => {
+  const original = globalThis.fetch;
+  const coordinates = [a, [74, 31.006], [74.01, 31.006]] as Coordinate[];
+  const lengths = coordinates.slice(1).map((point, i) => distance(coordinates[i], point) * 1000);
+  try {
+    globalThis.fetch = async input => {
+      assert.equal(new URL(String(input)).searchParams.get('steps'), 'true');
+      return new Response(JSON.stringify({ code: 'Ok', routes: [{ geometry: { type: 'LineString', coordinates }, duration: 150, legs: [{ steps: [
+        { distance: lengths[0], maneuver: { type: 'depart', instruction: 'Head north' } },
+        { distance: lengths[1], maneuver: { type: 'turn', instruction: 'Turn right onto Airport Road' } },
+        { distance: 0, maneuver: { type: 'arrive', instruction: 'Arrive at the airport' } },
+      ] }] }] }));
+    };
+    const route = await fetchDrivingRoute(DEFAULT_START, DEFAULT_END, 'pk.test', new AbortController().signal);
+    const turn = route.maneuvers[0];
+    assert.ok(Math.abs(turn.km - route.cumulativeKm[1]) < 1e-6);
+    const pose = sampleDrivingRoute(route, turn.km - .4995);
+    const matched = matchDrivingRoute(route, pose.position, pose.bearing, 0);
+    assert.match(routeGuidance(route, matched), /^In 500 m · Turn right/);
+    assert.match(routeGuidance(route, turn.km + .01), /Arrive at the airport/);
+    assert.equal(matchDrivingRoute(route, pose.position, pose.bearing + 180, 0), null);
+    assert.equal(matchDrivingRoute(route, [74.002, 31.002], 0, 0), null);
+    assert.match(routeGuidance(route, null), /^Off route/);
+    assert.match(routeGuidance(route, route.distanceKm), /have arrived/);
   } finally { globalThis.fetch = original; }
 });
 

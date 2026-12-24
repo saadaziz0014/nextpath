@@ -67,7 +67,8 @@ The destination terminal requires switching direction before departing.
   lib/driving.ts handle manual road traversal.
   lib/drivingCamera.ts frames the eye-height cockpit and exterior chase views.
   RoadMiniMap uses the same vehicle telemetry and junction guides with a
-  north-up camera and its own map lifecycle.
+  north-up camera and its own map lifecycle. Cockpit places it on the dashboard.
+  Journey and Controls share the upper-right sidebar, with one panel open at a time.
   lib/roadVehicle.ts owns the shared map-aligned road-car SVG and scale; keep
   its nose pointing up and its proportions aligned with .vehicle in globals.css.
 - app/components/RailSimulator.tsx and RailMap.tsx own rail presentation and
@@ -86,6 +87,11 @@ The destination terminal requires switching direction before departing.
 - lib/transit/stops.ts and controls.ts share Orange Line/Metrobus stop and
   keyboard semantics. Avoid city-specific fixes in generic motion functions.
 - lib/audio/ and app/hooks/use*Audio.ts own audio behavior and lifecycle.
+- Spoken road directions: lib/navigationVoice.ts maps Mapbox maneuvers to clips and
+  decides when to speak; lib/audio/navigation.ts plays them; useNavigationVoice
+  owns the lifecycle. Clips in public/audio/navigation/ are generated from
+  audio/navigation_voice_prompts.wav by node scripts/split-navigation-prompts.mjs
+  (needs ffmpeg). Keep its prompt order matched to the recording.
 - @/* resolves from the project root. Coordinate tuples are [longitude, latitude];
   text coordinate input accepts latitude, longitude. Chainage is kilometres,
   motion velocity is metres per second, and displayed speed is km/h.
