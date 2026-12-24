@@ -1,34 +1,52 @@
 'use client';
 
-import { memo, useRef } from 'react';
+import { memo, useRef, useState } from 'react';
 import Map, { Layer, Source, Marker, NavigationControl, ScaleControl, type MapRef } from 'react-map-gl';
 import type { Map as MapboxMap } from 'mapbox-gl';
 import type { Coordinate } from '@/lib/routeData';
 import { DEFAULT_START, type DrivingRoute, type Place } from '@/lib/routes';
-import { DRIVING_CAMERA_PITCH, DRIVING_CAMERA_ZOOM } from '@/lib/drivingCamera';
+import { ROAD_OVERVIEW_CAMERA } from '@/lib/drivingCamera';
+import type { JunctionExit } from '@/lib/roadNetwork';
+import RoadJunctionGuides from './RoadJunctionGuides';
 
 interface Props {
-  token: string; route: DrivingRoute | null; start: Place | null; end: Place | null; picking: boolean;
+  token: string; route: DrivingRoute | null; start: Place | null; end: Place | null; picking: boolean; followingCar: boolean; cockpit: boolean; freeSteering: boolean; junctionExits: JunctionExit[] | null;
   onReady: (map: MapboxMap) => void; onFailure: (message: string) => void;
   onInteraction: () => void; onPick: (coordinate: Coordinate) => void;
 }
 // Memoized map remains isolated from the 10Hz telemetry panel.
-export default memo(function MapCanvas({ token, route, start, end, picking, onReady, onFailure, onInteraction, onPick }: Props) {
+export default memo(function MapCanvas({ token, route, start, end, picking, followingCar, cockpit, freeSteering, junctionExits, onReady, onFailure, onInteraction, onPick }: Props) {
   const ref = useRef<MapRef>(null);
-  return <Map ref={ref} mapboxAccessToken={token} mapStyle="mapbox://styles/mapbox/streets-v12" maxPitch={75}
-    initialViewState={{ longitude: DEFAULT_START.coordinate[0], latitude: DEFAULT_START.coordinate[1], zoom: DRIVING_CAMERA_ZOOM, pitch: DRIVING_CAMERA_PITCH }}
+  const [buildings, setBuildings] = useState<{ source: string; beforeId?: string } | null>(null);
+  return <Map ref={ref} mapboxAccessToken={token} mapStyle="mapbox://styles/mapbox/streets-v12" projection={{ name: 'mercator' }} maxZoom={24}
+    scrollZoom={!cockpit} touchZoomRotate={!cockpit} doubleClickZoom={!cockpit}
+    initialViewState={{ longitude: DEFAULT_START.coordinate[0], latitude: DEFAULT_START.coordinate[1], ...ROAD_OVERVIEW_CAMERA }}
     style={{ width: '100%', height: '100%' }} cursor={picking ? 'crosshair' : 'grab'}
-    onLoad={() => { if (ref.current) onReady(ref.current.getMap()); }}
+    onLoad={() => {
+      const map = ref.current?.getMap();
+      if (!map) return;
+      const layers = map.getStyle().layers;
+      const footprintLayer = layers.find(layer => layer.type === 'fill' && layer['source-layer'] === 'building');
+      if (footprintLayer?.type === 'fill') {
+        const firstLabel = layers.find(layer => layer.type === 'symbol' && layer.layout?.['text-field']);
+        setBuildings({ source: footprintLayer.source, beforeId: firstLabel?.id });
+      }
+      onReady(map);
+    }}
     onError={event => onFailure(event.error.message)} onDragStart={onInteraction}
     onRotateStart={event => { if (event.originalEvent) onInteraction(); }}
     onClick={event => { if (picking) onPick([event.lngLat.lng, event.lngLat.lat]); }}
   >
+    {followingCar && buildings && <Layer id="road-buildings" type="fill-extrusion" source={buildings.source} source-layer="building" beforeId={buildings.beforeId} minzoom={17.5}
+      filter={['all', ['==', ['get', 'extrude'], 'true'], ['>', ['get', 'height'], 0]]}
+      paint={{ 'fill-extrusion-color': '#bcb4aa', 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-base': ['coalesce', ['get', 'min_height'], 0], 'fill-extrusion-opacity': .9 }} />}
     {route && <Source id="journey" type="geojson" data={route.feature}>
       <Layer id="route-glow" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': '#0284c7', 'line-width': 12, 'line-opacity': .2 }} />
       <Layer id="route-line" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': '#0284c7', 'line-width': 5 }} />
     </Source>}
+    <RoadJunctionGuides exits={junctionExits} freeSteering={freeSteering} />
     {start && <Marker longitude={start.coordinate[0]} latitude={start.coordinate[1]} anchor="bottom"><span role="img" aria-label="Start point" className="block rounded-full border-2 border-white bg-emerald-500 px-2 py-1 text-[10px] font-bold text-white shadow-lg">A</span></Marker>}
     {end && <Marker longitude={end.coordinate[0]} latitude={end.coordinate[1]} anchor="bottom"><span role="img" aria-label="Destination point" className="block rounded-full border-2 border-white bg-rose-500 px-2 py-1 text-[10px] font-bold text-white shadow-lg">B</span></Marker>}
-    <NavigationControl position="top-right" /><ScaleControl position="bottom-right" />
+    {!cockpit && <><NavigationControl position="top-right" /><ScaleControl position="bottom-right" /></>}
   </Map>;
 });

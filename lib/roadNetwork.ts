@@ -2,13 +2,17 @@ import { along, bearing, distance, lineString, nearestPointOnLine } from '@turf/
 import type { Feature, Geometry } from 'geojson';
 import type { Coordinate } from './routeData';
 import { roadLevelFromProperties, type RoadLevel } from './roadLevel';
+import type { SteeringDirection } from './driving';
 
-export type Turn = 'left' | 'straight' | 'right';
+export type Turn = SteeringDirection | 'straight';
 export interface RoadEdge { id: string; from: string; to: string; a: Coordinate; b: Coordinate; km: number; heading: number; name: string; level: string; roadLevel: RoadLevel }
 export interface RoadCursor { edgeId: string; km: number; history: string[] }
 export interface JunctionDecision { nodeId: string; edgeId: string; turn: Turn }
-export interface JunctionChoice { turn: Turn; edge: RoadEdge; angle: number; exitAngle: number; continuity: number }
+export interface JunctionChoice { turn: Turn; edge: RoadEdge; angle: number; exitAngle: number; continuity: number; path: Coordinate[] }
 export interface Junction { nodeId?: string; meters: number; choices: JunctionChoice[] }
+export interface JunctionExit { turns: Turn[]; path: Coordinate[]; selected: boolean }
+export const TURN_SELECTION_METERS = 50;
+export const TURN_CONTROLS = { left: 'A', straight: 'Enter', right: 'D' } as const;
 const DRIVABLE = new Set(['motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link', 'street', 'street_limited', 'service']);
 const APPROACH_KM = .02; // recently driven distance that defines the movement direction.
 const LOOKAHEAD_KM = .045; // how far past a node a choice is followed to judge where it leads.
@@ -258,23 +262,21 @@ export class RoadNetwork {
     return distance(back, here) > 1e-9 ? (bearing(back, here) + 360) % 360 : edge.heading;
   }
 
-  /** Where a choice leads rather than how its first metres are drawn: follows
-   *  the most continuous road up to LOOKAHEAD_KM and returns the chord bearing
-   *  from the junction. A U-turn lane curving across the median therefore
-   *  exposes its real direction even when it departs at a shallow angle. */
-  private exitBearing(start: RoadEdge): number {
+  /** Trace the continuous road past the junction for classification and guidance.
+   *  The last point exposes curves that the first segment's heading can hide. */
+  private exitPath(start: RoadEdge): Coordinate[] {
     let edge = start, direction = edge.heading;
     let walked = Math.min(edge.km, LOOKAHEAD_KM);
-    let end = this.pointAt(edge, walked);
+    const path = [start.a, this.pointAt(edge, walked)];
     while (walked < LOOKAHEAD_KM) {
       const next = this.stepForward(edge, direction);
       if (!next) break;
       edge = next; direction = edge.heading;
       const step = Math.min(edge.km, LOOKAHEAD_KM - walked);
       walked += step;
-      end = this.pointAt(edge, step);
+      path.push(this.pointAt(edge, step));
     }
-    return (bearing(start.a, end) + 360) % 360;
+    return path;
   }
 
   /** Best continuation of an edge for lookahead walks only: as aligned as
@@ -306,10 +308,11 @@ export class RoadNetwork {
         // Everything else is classified by where it actually leads, so a
         // shallow U-turn departure, slip road or curved side street is a turn.
         const angle = delta(heading, next.heading);
-        const exitAngle = delta(heading, this.exitBearing(next));
+        const path = this.exitPath(next);
+        const exitAngle = delta(heading, bearing(path[0], path[path.length - 1]));
         const shared = this.sharesPath(edge, next), named = this.sameNamedRoad(edge, next);
         const turn: Turn = (shared || named) && Math.abs(exitAngle) <= CONTINUATION_ANGLE ? 'straight' : turnOf(exitAngle);
-        return { edge: next, angle, exitAngle, turn, continuity: shared ? 0 : named ? 1 : 2 };
+        return { edge: next, angle, exitAngle, turn, path, continuity: shared ? 0 : named ? 1 : 2 };
       });
   }
 
@@ -342,13 +345,32 @@ export class RoadNetwork {
       : (a, b) => Math.max(b.exitAngle, b.angle) - Math.max(a.exitAngle, a.angle))[0];
   }
 
+  junctionExits(junction: Junction, decision: JunctionDecision | null, steering: SteeringDirection | null = null): JunctionExit[] {
+    if (decision) {
+      if (decision.nodeId !== junction.nodeId) return [];
+      const { edgeId } = this.resolve({ edgeId: decision.edgeId, km: 0, history: [] });
+      const choice = junction.choices.find(choice => choice.edge.id === edgeId);
+      return choice ? [{ turns: [decision.turn], path: choice.path, selected: true }] : [];
+    }
+    const exits = new Map<string, JunctionExit>();
+    const steeredEdgeId = steering ? this.matchChoice(junction.choices, steering)?.edge.id : undefined;
+    for (const turn of ['left', 'straight', 'right'] as const) {
+      const choice = this.matchChoice(junction.choices, turn);
+      if (!choice) continue;
+      const existing = exits.get(choice.edge.id);
+      if (existing) existing.turns.push(turn);
+      else exits.set(choice.edge.id, { turns: [turn], path: choice.path, selected: choice.edge.id === steeredEdgeId });
+    }
+    return [...exits.values()];
+  }
+
   decide(cursor: RoadCursor, turn: Turn): JunctionDecision | null {
     const junction = this.junction(cursor);
-    if (!junction || junction.meters > 50) return null;
+    if (!junction || junction.meters > TURN_SELECTION_METERS) return null;
     const choice = this.matchChoice(junction.choices, turn);
     return choice ? { nodeId: junction.nodeId ?? choice.edge.from, edgeId: choice.edge.id, turn } : null;
   }
-  advance(cursor: RoadCursor, signedKm: number, requestedTurn: Turn | null, decision: JunctionDecision | null = null) {
+  advance(cursor: RoadCursor, signedKm: number, requestedTurn: Turn | null, decision: JunctionDecision | null = null, steering: SteeringDirection | null = null) {
     let current = { ...this.resolve(cursor), history: [...cursor.history] };
     let remaining = signedKm, movedKm = 0, queuedTurn = requestedTurn;
     let blocked: string | null = null;
@@ -377,10 +399,11 @@ export class RoadNetwork {
       // Only a forward exit is automatic. Never pick the least sharp side road
       // as a fallback: a T-junction (even with one legal exit) requires A/D.
       const isJunction = choices.length > 1 || (choices.length === 1 && choices[0].turn !== 'straight');
-      const requested = isJunction && queuedTurn ? choices.filter(choice => choice.turn === queuedTurn).sort(compareChoices)[0] : undefined;
-      const ahead = choices.filter(choice => choice.turn === 'straight').sort(compareChoices)[0];
-      // A prompt commits an actual connected edge, not a heading category that
-      // may change when another tile arrives. Follow that exact road at its node.
+      // Held steering is sampled at the node and is never stored in the cursor.
+      const turn = steering ?? queuedTurn;
+      const requested = isJunction && turn ? this.matchChoice(choices, turn) : undefined;
+      const ahead = this.matchChoice(choices, 'straight');
+      // Route driving commits a specific connected edge at its junction.
       let next: RoadEdge | undefined = (requested ?? ahead)?.edge;
       const atDecision = !decisionPassed && decision?.nodeId === edge.to;
       if (atDecision && decision) {
@@ -388,7 +411,7 @@ export class RoadNetwork {
         const committed = this.edges.get(resolved.edgeId);
         next = committed && choices.some(choice => choice.edge.id === committed.id) ? committed : undefined;
       }
-      if (requested) queuedTurn = null;
+      if (requested && !steering) queuedTurn = null;
       if (!next) {
         blocked = choices.length ? 'No road ahead — choose an available turn with A/D' : 'Road ends or tiles are loading — brake or reverse';
         break;

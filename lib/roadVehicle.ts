@@ -1,5 +1,13 @@
-/** An unbranded blue sedan seen from above/rear, with its nose toward north.
- * Viewport-aligned map markers rotate this artwork using the camera bearing. */
+const CAR_WIDTH_METERS = 2.1; // SVG bounds include mirrors and a small margin.
+const WORLD_SIZE_AT_ZOOM_ZERO = 512;
+
+export function roadCarWidthPixels(zoom: number, mercatorUnitsPerMeter: number) {
+  const width = CAR_WIDTH_METERS * mercatorUnitsPerMeter * WORLD_SIZE_AT_ZOOM_ZERO * 2 ** zoom;
+  // Keep the sedan findable in route overview and compact at extreme close zoom.
+  return Math.max(5, Math.min(28, width));
+}
+
+/** An unbranded blue sedan drawn facing north for a map-aligned marker. */
 export function roadCarSvg() {
   return `<svg viewBox="0 0 56 112" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
     <defs>

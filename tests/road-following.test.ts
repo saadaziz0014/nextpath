@@ -42,6 +42,10 @@ test('an intentional U-turn selects the connector through driver input', () => {
   const near = graph.advance(cursor, distance(start, junction) - .04, null).cursor;
   const decision = graph.decide(near, 'left');
   assert.ok(decision, 'A commits the connected U-turn lane');
+  const guides = graph.junctionExits(graph.junction(near)!, null);
+  const leftGuide = guides.find(guide => guide.turns.includes('left'))!;
+  assert.deepEqual(leftGuide.path.slice(0, 3), [junction, u1, u2]);
+  assert.deepEqual(graph.junctionExits(graph.junction(near)!, decision), [{ ...leftGuide, selected: true }]);
   const turned = graph.advance(near, .05, null, decision);
   assert.equal(turned.blocked, null);
   assert.equal(turned.decisionPassed, true);
@@ -121,6 +125,9 @@ test('driver A/D selects a shallow service-road branch while W keeps the main ro
   const view = graph.junction(cursor)!;
   assert.equal(view.choices.length, 2);
   assert.ok(view.choices.every(choice => choice.turn === 'straight'), 'a shallow fork is straight for both branches');
+  const guides = graph.junctionExits(view, null);
+  assert.deepEqual(guides.map(guide => guide.turns), [['left'], ['straight', 'right']]);
+  assert.ok(guides[0].path[1][0] < junction[0]);
   const held = graph.advance(cursor, distance(start, junction) + .02, null);
   assert.equal(graph.sample(held.cursor).name, 'Main Boulevard');
 
@@ -130,6 +137,9 @@ test('driver A/D selects a shallow service-road branch while W keeps the main ro
   const turned = graph.advance(near, .05, null, decision);
   assert.equal(turned.blocked, null);
   assert.equal(graph.sample(turned.cursor).name, 'Service Road');
+  const steered = graph.advance(near, .05, null, null, 'left');
+  assert.equal(steered.blocked, null);
+  assert.equal(graph.sample(steered.cursor).name, 'Service Road');
 });
 
 test('nearest snapping prefers the road matching the vehicle heading over a closer opposite carriageway', () => {

@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { distance } from '@turf/turf';
-import { nextVelocity, isDrivingKey, ROAD_SPEED_LIMIT_KMH } from '../lib/driving';
+import { heldSteering, isDrivingKey, nextSteeringWheel, nextVelocity, ROAD_SPEED_LIMIT_KMH } from '../lib/driving';
 import { RoadNetwork } from '../lib/roadNetwork';
-import { createDrivingRoute, sampleDrivingRoute, searchPlaces, fetchDrivingRoute, DEFAULT_START, DEFAULT_END } from '../lib/routes';
+import { createDrivingRoute, sampleDrivingRoute, searchPlaces, fetchDrivingRoute, matchDrivingRoute, routeGuidance, DEFAULT_START, DEFAULT_END } from '../lib/routes';
 import type { Coordinate } from '../lib/routeData';
 import type { Feature, LineString } from 'geojson';
 const road = (coordinates: Coordinate[], properties = {}): Feature<LineString> => ({ type: 'Feature', properties: { class: 'street', ...properties }, geometry: { type: 'LineString', coordinates } });
@@ -66,6 +66,59 @@ test('a car accelerates to 60 km/h at a realistic pace', () => {
   for (let step = 0; step < 20; step++) velocity = nextVelocity(velocity, new Set(['w']), .1);
   assert.ok(Math.abs(velocity * 3.6 - ROAD_SPEED_LIMIT_KMH) < .01, '7 s should reach the 60 km/h cap');
   assert.equal(nextVelocity(velocity, new Set(['w']), .1), velocity);
+});
+
+test('the steering wheel responds to held keys and road bends, then returns to centre', () => {
+  const centre = { angle: 0, roadTurn: 0 };
+  assert.equal(heldSteering(new Set(['a', 'd'])), null);
+  const steered = nextSteeringWheel(centre, heldSteering(new Set(['w', 'a'])), 0, .06);
+  assert.ok(steered.angle < -40);
+  const switched = nextSteeringWheel(steered, heldSteering(new Set(['d'])), 0, .1);
+  assert.ok(switched.angle > 40);
+  const corner = nextSteeringWheel(centre, null, 65, .02);
+  assert.ok(corner.angle > 20);
+  const afterCorner = nextSteeringWheel(corner, null, 0, .02);
+  assert.ok(afterCorner.angle > corner.angle);
+  let released = afterCorner;
+  for (let step = 0; step < 180; step++) released = nextSteeringWheel(released, null, 0, 1 / 60);
+  assert.deepEqual(released, centre);
+});
+
+test('free steering can be changed or released at the crossing without saving a turn', () => {
+  const graph = network();
+  const start = graph.nearest(a, 0)!;
+  const kmToJunction = distance(a, junction);
+  assert.equal(graph.decide(start, 'left'), null, 'planned turns still have a selection window');
+  const before = graph.advance(start, kmToJunction - .01, null, null, 'left');
+  assert.equal(before.cursor.edgeId, start.edgeId);
+  assert.equal(before.queuedTurn, null);
+  const guides = graph.junctionExits(graph.junction(before.cursor)!, null, 'left');
+  assert.equal(guides.length, 3);
+  assert.deepEqual(guides.find(guide => guide.selected)?.turns, ['left']);
+  const released = graph.advance(before.cursor, .025, null);
+  const switched = graph.advance(before.cursor, .025, null, null, 'right');
+  assert.ok(graph.sample(released.cursor).position[1] > junction[1]);
+  assert.ok(graph.sample(switched.cursor).position[0] > junction[0]);
+  assert.equal(switched.decisionPassed, false);
+});
+
+test('free steering stops at unavailable exits and reverses on driven history', () => {
+  const graph = new RoadNetwork();
+  graph.ingest([
+    road([a, junction]), road([junction, west], { oneway: 'true' }), road([east, junction], { oneway: 'true' }),
+    road([west, junction, east], { structure: 'bridge' }),
+  ]);
+  const cursor = graph.nearest(a, 0)!;
+  const blocked = graph.advance(cursor, distance(a, junction) + .02, null, null, 'right');
+  assert.ok(blocked.blocked);
+  assert.deepEqual(graph.sample(blocked.cursor).position, junction);
+  const turned = graph.advance(blocked.cursor, .015, null, null, 'left');
+  assert.equal(turned.blocked, null);
+  assert.equal(graph.sample(turned.cursor).roadLevel, 'ground');
+  assert.ok(graph.sample(turned.cursor).position[0] < junction[0]);
+  const backed = graph.advance(turned.cursor, -.025, null, null, 'right');
+  assert.ok(graph.sample(backed.cursor).position[1] < junction[1]);
+  assert.ok(Math.abs(graph.sample(backed.cursor).position[0] - a[0]) < 1e-8);
 });
 test('left/right choose connected roads instead of staying on the guide route', () => {
   const graph = network();
@@ -233,6 +286,33 @@ test('Directions uses returned road geometry and snapped endpoints', async () =>
     assert.deepEqual(route.start.coordinate, coordinates[0]);
     assert.deepEqual(route.end.coordinate, coordinates.at(-1));
     assert.equal(route.durationSeconds, 300);
+  } finally { globalThis.fetch = original; }
+});
+
+test('planned route guidance counts down to the returned maneuver and clears it when passed', async () => {
+  const original = globalThis.fetch;
+  const coordinates = [a, [74, 31.006], [74.01, 31.006]] as Coordinate[];
+  const lengths = coordinates.slice(1).map((point, i) => distance(coordinates[i], point) * 1000);
+  try {
+    globalThis.fetch = async input => {
+      assert.equal(new URL(String(input)).searchParams.get('steps'), 'true');
+      return new Response(JSON.stringify({ code: 'Ok', routes: [{ geometry: { type: 'LineString', coordinates }, duration: 150, legs: [{ steps: [
+        { distance: lengths[0], maneuver: { type: 'depart', instruction: 'Head north' } },
+        { distance: lengths[1], maneuver: { type: 'turn', instruction: 'Turn right onto Airport Road' } },
+        { distance: 0, maneuver: { type: 'arrive', instruction: 'Arrive at the airport' } },
+      ] }] }] }));
+    };
+    const route = await fetchDrivingRoute(DEFAULT_START, DEFAULT_END, 'pk.test', new AbortController().signal);
+    const turn = route.maneuvers[0];
+    assert.ok(Math.abs(turn.km - route.cumulativeKm[1]) < 1e-6);
+    const pose = sampleDrivingRoute(route, turn.km - .4995);
+    const matched = matchDrivingRoute(route, pose.position, pose.bearing, 0);
+    assert.match(routeGuidance(route, matched), /^In 500 m · Turn right/);
+    assert.match(routeGuidance(route, turn.km + .01), /Arrive at the airport/);
+    assert.equal(matchDrivingRoute(route, pose.position, pose.bearing + 180, 0), null);
+    assert.equal(matchDrivingRoute(route, [74.002, 31.002], 0, 0), null);
+    assert.match(routeGuidance(route, null), /^Off route/);
+    assert.match(routeGuidance(route, route.distanceKm), /have arrived/);
   } finally { globalThis.fetch = original; }
 });
 
