@@ -157,3 +157,30 @@ test('nearest snapping prefers the road matching the vehicle heading over a clos
   const south = graph.nearest(position, 180)!;
   assert.ok(Math.abs(graph.sample(south).heading - 180) < 1, 'southbound heading snaps to the southbound carriageway');
 });
+
+test('a shallow motorway ramp remains selectable when straight and side streets use the keys', () => {
+  const graph = new RoadNetwork();
+  graph.ingest([
+    road([start, junction, at(junction, 4, 140)], { name: 'Main road', oneway: 'true' }),
+    road([junction, at(junction, -8, 140)], { class: 'motorway_link', name: 'Motorway ramp', oneway: 'true' }),
+    road([junction, at(junction, -75, 140)], { name: 'Side street', oneway: 'true' }),
+    road([at(junction, 45, 140), junction], { class: 'motorway_link', name: 'Incoming ramp', oneway: 'true' }),
+  ]);
+  const startCursor = graph.nearest(start, 0)!;
+  const view = graph.junction(startCursor)!;
+  const exits = graph.junctionExits(view, null, 'right', { freeSteering: true, showAlternatives: true });
+  assert.deepEqual(exits.map(exit => [exit.roadName, exit.turns]), [
+    ['Side street', ['left']], ['Main road', ['straight']], ['Motorway ramp', []],
+  ]);
+  assert.ok(exits.every(exit => !exit.selected), 'D does not select the forward edge');
+  const ramp = exits.find(exit => exit.roadName === 'Motorway ramp')!;
+  assert.equal(graph.decideExit(startCursor, ramp.edgeId), null, 'exit selection waits for the junction window');
+  const near = graph.advance(startCursor, distance(start, junction) - .04, null).cursor;
+  const continued = graph.advance(near, .06, null, null, 'right');
+  assert.equal(graph.sample(continued.cursor).name, 'Main road');
+  assert.equal(graph.decideExit(near, 'unconnected'), null);
+  const decision = graph.decideExit(near, ramp.edgeId)!;
+  const turned = graph.advance(near, .06, null, decision);
+  assert.equal(turned.blocked, null);
+  assert.equal(graph.sample(turned.cursor).name, 'Motorway ramp');
+});

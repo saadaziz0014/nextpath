@@ -7,10 +7,10 @@ import type { SteeringDirection } from './driving';
 export type Turn = SteeringDirection | 'straight';
 export interface RoadEdge { id: string; from: string; to: string; a: Coordinate; b: Coordinate; km: number; heading: number; name: string; level: string; roadLevel: RoadLevel }
 export interface RoadCursor { edgeId: string; km: number; history: string[] }
-export interface JunctionDecision { nodeId: string; edgeId: string; turn: Turn }
+export interface JunctionDecision { nodeId: string; edgeId: string; turn: Turn | null }
 export interface JunctionChoice { turn: Turn; edge: RoadEdge; angle: number; exitAngle: number; continuity: number; path: Coordinate[] }
 export interface Junction { nodeId?: string; meters: number; choices: JunctionChoice[] }
-export interface JunctionExit { turns: Turn[]; path: Coordinate[]; selected: boolean }
+export interface JunctionExit { edgeId: string; roadName: string; turns: Turn[]; path: Coordinate[]; selected: boolean }
 export const TURN_SELECTION_METERS = 50;
 export const TURN_CONTROLS = { left: 'A', straight: 'Enter', right: 'D' } as const;
 const DRIVABLE = new Set(['motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link', 'street', 'street_limited', 'service']);
@@ -345,21 +345,44 @@ export class RoadNetwork {
       : (a, b) => Math.max(b.exitAngle, b.angle) - Math.max(a.exitAngle, a.angle))[0];
   }
 
-  junctionExits(junction: Junction, decision: JunctionDecision | null, steering: SteeringDirection | null = null): JunctionExit[] {
+  private matchSteeringChoice(choices: JunctionChoice[], turn: SteeringDirection) {
+    const ahead = this.matchChoice(choices, 'straight');
+    const side = choices.filter(choice => choice.turn === turn).sort(compareChoices)[0];
+    if (side || !ahead) return side;
+    // Compare shallow branches with the forward road, rather than assigning
+    // the same edge to forward and a held steering key.
+    const lean = turn === 'left'
+      ? (choice: JunctionChoice) => Math.min(choice.angle, choice.exitAngle)
+      : (choice: JunctionChoice) => -Math.max(choice.angle, choice.exitAngle);
+    return choices.filter(choice => choice.turn === 'straight' && lean(choice) < lean(ahead) - 1)
+      .sort((a, b) => lean(a) - lean(b) || compareChoices(a, b))[0];
+  }
+
+  junctionExits(junction: Junction, decision: JunctionDecision | null, steering: SteeringDirection | null = null,
+    { freeSteering = false, showAlternatives = false } = {}): JunctionExit[] {
+    const exit = (choice: JunctionChoice, turns: Turn[], selected: boolean): JunctionExit => ({
+      edgeId: choice.edge.id, roadName: choice.edge.name, turns, path: choice.path, selected,
+    });
     if (decision) {
       if (decision.nodeId !== junction.nodeId) return [];
       const { edgeId } = this.resolve({ edgeId: decision.edgeId, km: 0, history: [] });
       const choice = junction.choices.find(choice => choice.edge.id === edgeId);
-      return choice ? [{ turns: [decision.turn], path: choice.path, selected: true }] : [];
+      return choice ? [exit(choice, decision.turn ? [decision.turn] : [], true)] : [];
     }
     const exits = new Map<string, JunctionExit>();
-    const steeredEdgeId = steering ? this.matchChoice(junction.choices, steering)?.edge.id : undefined;
+    const steeredEdgeId = steering ? this.matchSteeringChoice(junction.choices, steering)?.edge.id : undefined;
     for (const turn of ['left', 'straight', 'right'] as const) {
-      const choice = this.matchChoice(junction.choices, turn);
+      const choice = freeSteering && turn !== 'straight'
+        ? this.matchSteeringChoice(junction.choices, turn) : this.matchChoice(junction.choices, turn);
       if (!choice) continue;
       const existing = exits.get(choice.edge.id);
       if (existing) existing.turns.push(turn);
-      else exits.set(choice.edge.id, { turns: [turn], path: choice.path, selected: choice.edge.id === steeredEdgeId });
+      else exits.set(choice.edge.id, exit(choice, [turn], choice.edge.id === steeredEdgeId));
+    }
+    if (showAlternatives) {
+      for (const choice of junction.choices) {
+        if (!exits.has(choice.edge.id)) exits.set(choice.edge.id, exit(choice, [], false));
+      }
     }
     return [...exits.values()];
   }
@@ -369,6 +392,14 @@ export class RoadNetwork {
     if (!junction || junction.meters > TURN_SELECTION_METERS) return null;
     const choice = this.matchChoice(junction.choices, turn);
     return choice ? { nodeId: junction.nodeId ?? choice.edge.from, edgeId: choice.edge.id, turn } : null;
+  }
+
+  decideExit(cursor: RoadCursor, edgeId: string): JunctionDecision | null {
+    const junction = this.junction(cursor);
+    if (!junction || junction.meters > TURN_SELECTION_METERS) return null;
+    const resolved = this.resolve({ edgeId, km: 0, history: [] });
+    const choice = junction.choices.find(entry => entry.edge.id === resolved.edgeId);
+    return choice ? { nodeId: junction.nodeId ?? choice.edge.from, edgeId: choice.edge.id, turn: null } : null;
   }
   advance(cursor: RoadCursor, signedKm: number, requestedTurn: Turn | null, decision: JunctionDecision | null = null, steering: SteeringDirection | null = null) {
     let current = { ...this.resolve(cursor), history: [...cursor.history] };
@@ -400,8 +431,8 @@ export class RoadNetwork {
       // as a fallback: a T-junction (even with one legal exit) requires A/D.
       const isJunction = choices.length > 1 || (choices.length === 1 && choices[0].turn !== 'straight');
       // Held steering is sampled at the node and is never stored in the cursor.
-      const turn = steering ?? queuedTurn;
-      const requested = isJunction && turn ? this.matchChoice(choices, turn) : undefined;
+      const requested = !isJunction ? undefined : steering ? this.matchSteeringChoice(choices, steering)
+        : queuedTurn ? this.matchChoice(choices, queuedTurn) : undefined;
       const ahead = this.matchChoice(choices, 'straight');
       // Route driving commits a specific connected edge at its junction.
       let next: RoadEdge | undefined = (requested ?? ahead)?.edge;

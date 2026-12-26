@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, ChevronUp, Crosshair, Globe, LocateFixed, LoaderCircle, Search, X } from 'lucide-react';
+import { BusFront, ChevronDown, ChevronUp, Crosshair, Globe, LocateFixed, LoaderCircle, Search, X } from 'lucide-react';
 import type { Coordinate } from '@/lib/routeData';
 import { searchPlaces, type Place } from '@/lib/routes';
+import { MOTORWAY_BUS_JOURNEYS, type MotorwayBusDirection } from '@/lib/motorwayBus';
 
 export type Endpoint = 'start' | 'end';
 export interface PlaceDraft { query: string; place: Place | null }
@@ -56,6 +57,7 @@ function ApproximateAction({ endpoint, disabled, onApproximate }: { endpoint: En
 }
 
 interface Props {
+  busJourney?: { direction: MotorwayBusDirection; onDirectionChange: (direction: MotorwayBusDirection) => void };
   expanded: boolean; onExpanded: (expanded: boolean) => void;
   locating: Endpoint | null; locationError: string | null; onUseLocation: (endpoint: Endpoint) => void;
   fallbackEndpoint: Endpoint | null; onApproximate: (endpoint: Endpoint) => void;
@@ -68,16 +70,28 @@ interface Props {
   onPick: (endpoint: Endpoint | null) => void;
   onBuild: () => void; onPreset: () => void; onOverview: () => void;
 }
-export default function RoutePlanner({ locating, locationError, onUseLocation, fallbackEndpoint, onApproximate, getSearchProximity, token, start, end, picking, loading, ready, error, hasRoute, onFreeDrive, onEdit, onSelect, onPick, onBuild, onPreset, onOverview, expanded, onExpanded: setExpanded }: Props) {
+export default function RoutePlanner({ busJourney, locating, locationError, onUseLocation, fallbackEndpoint, onApproximate, getSearchProximity, token, start, end, picking, loading, ready, error, hasRoute, onFreeDrive, onEdit, onSelect, onPick, onBuild, onPreset, onOverview, expanded, onExpanded: setExpanded }: Props) {
   const [country, setCountry] = useState<'pk' | 'worldwide'>('pk');
   return <section aria-label="Route planner" className="road-journey">
-    <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls={expanded ? 'road-journey-panel' : undefined} className="road-sidebar-button glass">Journey {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
+    <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls={expanded ? 'road-journey-panel' : undefined} className="road-sidebar-button glass">{busJourney ? <><BusFront size={16} aria-hidden="true" /> Motorway bus</> : 'Journey'} {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
     {expanded && <div id="road-journey-panel" className="road-sidebar-panel glass space-y-3 overflow-y-auto rounded-2xl p-4">
       <nav aria-label="Transport modes" className="flex flex-wrap gap-2 border-b border-slate-700 pb-2 text-xs">
+        {busJourney ? <Link href="/" className="rounded-lg px-2 py-2 text-sky-300 hover:bg-slate-800">Road</Link> :
+          <Link href="/bus" className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-teal-300 hover:bg-slate-800"><BusFront size={15} aria-hidden="true" />Motorway bus</Link>}
         <Link href="/rail" className="rounded-lg px-2 py-2 text-emerald-300 hover:bg-slate-800">Pakistan Rail</Link>
         <Link href="/metro" className="rounded-lg px-2 py-2 text-orange-300 hover:bg-slate-800">Orange Line</Link>
         <Link href="/metrobus" className="rounded-lg px-2 py-2 text-rose-300 hover:bg-slate-800">Metrobus</Link>
       </nav>
+      {busJourney ? <div className="space-y-2">
+        <h1 className="text-sm font-semibold text-teal-100">M-3 and M-4 motorway journey</h1>
+        <label className="flex items-center justify-between gap-2 text-xs text-slate-300">Journey direction
+          <select value={busJourney.direction} onChange={event => busJourney.onDirectionChange(event.target.value as MotorwayBusDirection)} className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-2">
+            <option value="outbound">{MOTORWAY_BUS_JOURNEYS.outbound.label}</option>
+            <option value="return">{MOTORWAY_BUS_JOURNEYS.return.label}</option>
+          </select>
+        </label>
+        <p className="text-xs text-slate-300">{start.query} → {end.query}</p>
+      </div> : <>
       <label className="flex items-center justify-between gap-2 text-xs text-slate-300">Search region<select aria-label="Search region" value={country} onChange={event => setCountry(event.target.value as 'pk' | 'worldwide')} className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-2"><option value="pk">Pakistan</option><option value="worldwide">Worldwide</option></select></label>
       <p className="text-[11px] text-slate-400">Nearby results are prioritized using the map view. Add a city name for a distant place.</p>
       <PlaceSearch locating={locating === 'start'} onUseLocation={() => onUseLocation('start')} key={`${country}-start`} country={country} getSearchProximity={getSearchProximity} label="Start" draft={start} token={token} disabled={!ready || loading} onEdit={query => onEdit('start', query)} onSelect={place => onSelect('start', place)} onPick={() => { onPick('start'); setExpanded(false); }} />
@@ -87,14 +101,15 @@ export default function RoutePlanner({ locating, locationError, onUseLocation, f
       {locating && <p role="status" className="text-xs text-sky-300">Finding your location for your {locating === 'start' ? 'start' : 'destination'}...</p>}
       {locationError && <div role="alert" className="space-y-2"><p className="text-xs text-amber-300">{locationError}</p>{fallbackEndpoint && <ApproximateAction endpoint={fallbackEndpoint} disabled={!ready || loading || locating !== null} onApproximate={() => onApproximate(fallbackEndpoint)} />}</div>}
       <p className="text-[11px] text-slate-500">Search then choose a result, or use the target buttons to pick on the map.</p>
-      <button disabled={!ready || loading || !start.place || !end.place} onClick={() => { onBuild(); setExpanded(false); }} className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-400 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-40">{loading && <LoaderCircle size={16} className="animate-spin" />}{loading ? 'Finding road route…' : 'Build road route'}</button>
+      </>}
+      {(!busJourney || !hasRoute) && <button disabled={!ready || loading || !start.place || !end.place} onClick={() => { onBuild(); setExpanded(false); }} className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-400 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-40">{loading && <LoaderCircle size={16} className="animate-spin" />}{loading ? 'Finding road route…' : busJourney ? 'Start bus journey' : 'Build road route'}</button>}
       {error && <p role="alert" className="text-xs text-amber-300">{error}</p>}
-      <div className="flex justify-between gap-3 text-xs"><button disabled={loading} onClick={onPreset} className="text-slate-400 underline underline-offset-4 disabled:opacity-40">Lahore → Karachi example</button>{hasRoute && <button onClick={onOverview} className="text-sky-300">Route overview</button>}</div>
+      {(!busJourney || hasRoute) && <div className="flex justify-between gap-3 text-xs">{!busJourney && <button disabled={loading} onClick={onPreset} className="text-slate-400 underline underline-offset-4 disabled:opacity-40">Lahore → Karachi example</button>}{hasRoute && <button onClick={onOverview} className="text-sky-300">Route overview</button>}</div>}
     </div>}
     {loading && !expanded && <p role="status" className="border-t border-slate-700 px-4 py-3 text-xs text-sky-300">Finding road route…</p>}
     {locating && !expanded && <p role="status" className="border-t border-slate-700 px-4 py-3 text-xs text-sky-300">Finding your location for {locating === 'start' ? 'start' : 'destination'}...</p>}
     {locationError && !expanded && <div role="alert" className="space-y-2 border-t border-slate-700 px-4 py-3 text-xs text-amber-300"><p>{locationError}</p><div className="flex flex-wrap items-center gap-3"><button onClick={() => setExpanded(true)} className="underline">Edit journey</button>{fallbackEndpoint && <ApproximateAction endpoint={fallbackEndpoint} disabled={!ready || loading || locating !== null} onApproximate={() => onApproximate(fallbackEndpoint)} />}</div></div>}
-    {error && !expanded && <div role="alert" className="border-t border-slate-700 px-4 py-3 text-xs text-amber-300">{error}<button onClick={() => setExpanded(true)} className="ml-2 underline">Edit route</button></div>}
+    {error && !expanded && <div role="alert" className="border-t border-slate-700 px-4 py-3 text-xs text-amber-300">{error}<button onClick={() => setExpanded(true)} className="ml-2 underline">{busJourney ? 'Open journey' : 'Edit route'}</button></div>}
     {picking && <div role="status" className="flex items-center justify-between gap-2 border-t border-slate-700 bg-sky-950/70 px-4 py-3 text-xs text-sky-200">Click the map to set your {picking === 'start' ? 'start' : 'destination'}.<button onClick={() => onPick(null)} aria-label="Cancel map selection"><X size={16} /></button></div>}
   </section>;
 }

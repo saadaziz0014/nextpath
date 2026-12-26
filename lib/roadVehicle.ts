@@ -1,10 +1,25 @@
 const CAR_WIDTH_METERS = 2.1; // SVG bounds include mirrors and a small margin.
 const WORLD_SIZE_AT_ZOOM_ZERO = 512;
 
-export function roadCarWidthPixels(zoom: number, mercatorUnitsPerMeter: number) {
-  const width = CAR_WIDTH_METERS * mercatorUnitsPerMeter * WORLD_SIZE_AT_ZOOM_ZERO * 2 ** zoom;
-  // Keep the sedan findable in route overview and compact at extreme close zoom.
-  return Math.max(5, Math.min(28, width));
+export function roadVehicleWidthPixels(zoom: number, mercatorUnitsPerMeter: number, coach = false, following = false) {
+  const width = (coach ? 2.8 : CAR_WIDTH_METERS) * mercatorUnitsPerMeter * WORLD_SIZE_AT_ZOOM_ZERO * 2 ** zoom;
+  // Set a readable minimum in navigation without crowding the route overview.
+  const minimumWidth = following ? (coach ? 10 : 14) : 5;
+  return Math.max(minimumWidth, Math.min(28, width));
+}
+
+/** An intercity coach drawn nose-up for a map-aligned marker. */
+export function roadCoachSvg() {
+  return `<svg viewBox="0 0 28 116" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" aria-hidden="true">
+    <rect x="3" y="2" width="22" height="112" rx="6" fill="#087967" stroke="#032d29" stroke-width="2"/>
+    <path d="M7 9q7-3 14 0l1 12H6z" fill="#18344b" stroke="#a2ddd9"/>
+    <path d="M6 28v69m16-69v69" stroke="#15324a" stroke-width="3"/>
+    <path d="M6 39h2m-2 13h2m-2 13h2m-2 13h2m-2 13h2m12-52h2m-2 13h2m-2 13h2m-2 13h2m-2 13h2" stroke="#81c5cc"/>
+    <rect x="9" y="25" width="10" height="75" rx="2" fill="#e6f8ee"/>
+    <rect x="11" y="47" width="6" height="18" rx="1" fill="#94b8b4"/>
+    <path d="M6 6h4m8 0h4" stroke="#fff4cc" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M6 108h4m8 0h4" stroke="#fb7185" stroke-width="3" stroke-linecap="round"/>
+  </svg>`;
 }
 
 /** An unbranded blue sedan drawn facing north for a map-aligned marker. */

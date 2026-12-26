@@ -3,11 +3,11 @@ import type { RoadVehicleState } from './driving';
 import type { RoadCursor, RoadNetwork } from './roadNetwork';
 import { smoothBearing } from './simulation';
 
-export const ROAD_OVERVIEW_CAMERA = { zoom: 16.5, pitch: 50 };
-export const DRIVING_CAMERA_ZOOM = 19.75;
-export const DRIVING_CAMERA_PITCH = 75;
+export const DRIVING_CAMERA_PITCH = 0;
+export const ROAD_OVERVIEW_CAMERA = { zoom: 16.5, pitch: DRIVING_CAMERA_PITCH };
+export const DRIVING_CAMERA_ZOOM = 17.5;
 export const COCKPIT_CAMERA = { heightMeters: 1.55, pitch: 82, fieldOfView: 57 };
-export type RoadCameraView = 'cockpit' | 'chase';
+export type RoadCameraView = 'cockpit' | 'map';
 
 export function drivingCameraOptions(input: {
   position: [number, number]; bearing: number; padding: ReturnType<typeof drivingCameraPadding>;

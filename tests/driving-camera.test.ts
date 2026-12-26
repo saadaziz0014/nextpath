@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cockpitCameraPadding, cockpitLookAheadHeading, drivingCameraPadding, drivingCameraOptions, DRIVING_CAMERA_ZOOM, DRIVING_CAMERA_PITCH } from '../lib/drivingCamera';
-import { roadCarWidthPixels } from '../lib/roadVehicle';
+import { cockpitCameraPadding, cockpitLookAheadHeading, drivingCameraPadding, drivingCameraOptions, DRIVING_CAMERA_ZOOM, ROAD_OVERVIEW_CAMERA } from '../lib/drivingCamera';
+import { roadVehicleWidthPixels } from '../lib/roadVehicle';
 import { RoadNetwork } from '../lib/roadNetwork';
 import { nextVelocity } from '../lib/driving';
 import { bearing } from '@turf/turf';
@@ -21,13 +21,16 @@ test('W moves toward the car nose for north, south, east and west driving', () =
   }
 });
 
-test('the sedan stays compact at street zoom and scales with the map', () => {
+test('the car and coach stay legible in the flat map without crowding the overview', () => {
   const unitsPerMeterAtLahore = 2.92e-8;
-  const streetWidth = roadCarWidthPixels(DRIVING_CAMERA_ZOOM, unitsPerMeterAtLahore);
-  assert.ok(streetWidth > 20 && streetWidth <= 28);
-  assert.ok(Math.abs(roadCarWidthPixels(DRIVING_CAMERA_ZOOM - 1, unitsPerMeterAtLahore) * 2 - streetWidth) < .01);
-  assert.equal(roadCarWidthPixels(3, unitsPerMeterAtLahore), 5);
-  assert.equal(roadCarWidthPixels(23, unitsPerMeterAtLahore), 28);
+  for (const coach of [false, true]) {
+    const followWidth = roadVehicleWidthPixels(DRIVING_CAMERA_ZOOM, unitsPerMeterAtLahore, coach, true);
+    assert.ok(followWidth >= 10 && followWidth <= 16);
+    const closerWidth = roadVehicleWidthPixels(19, unitsPerMeterAtLahore, coach, true);
+    assert.ok(closerWidth > followWidth);
+    assert.equal(roadVehicleWidthPixels(3, unitsPerMeterAtLahore, coach), 5);
+    assert.equal(roadVehicleWidthPixels(23, unitsPerMeterAtLahore, coach, true), 28);
+  }
 });
 
 test('following yields to zoom gestures, then resumes without resetting the chosen zoom', () => {
@@ -37,10 +40,12 @@ test('following yields to zoom gestures, then resumes without resetting the chos
   const resumed = drivingCameraOptions({ ...input, now: 1200 })!;
   assert.equal('zoom' in resumed, false);
   assert.equal(resumed.bearing, 180);
-  assert.equal(resumed.pitch, DRIVING_CAMERA_PITCH);
+  assert.equal(resumed.pitch, 0);
   assert.deepEqual(resumed.center, input.position);
   const recentered = drivingCameraOptions({ ...input, recenter: true })!;
   assert.equal(recentered.zoom, DRIVING_CAMERA_ZOOM);
+  assert.equal(recentered.pitch, 0);
+  assert.equal(ROAD_OVERVIEW_CAMERA.pitch, 0);
 });
 
 test('desktop follow leaves the car to the right of controls with more road ahead', () => {
@@ -56,9 +61,9 @@ test('desktop follow leaves the car to the right of controls with more road ahea
 test('the cockpit frames the windshield between the phone controls and mini-map', () => {
   const view = { width: 390, height: 844, controlsTop: 615, controlsRight: 382, plannerBottom: 75 };
   const cockpit = cockpitCameraPadding(view);
-  const chase = drivingCameraPadding(view);
-  assert.ok(cockpit.top > 0 && cockpit.top < chase.top);
-  assert.equal(cockpit.bottom, chase.bottom);
+  const navigation = drivingCameraPadding(view);
+  assert.ok(cockpit.top > 0 && cockpit.top < navigation.top);
+  assert.equal(cockpit.bottom, navigation.bottom);
   assert.ok(cockpit.left < cockpit.right);
 });
 

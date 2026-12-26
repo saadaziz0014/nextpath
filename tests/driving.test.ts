@@ -4,6 +4,7 @@ import { distance } from '@turf/turf';
 import { heldSteering, isDrivingKey, nextSteeringWheel, nextVelocity, ROAD_SPEED_LIMIT_KMH } from '../lib/driving';
 import { RoadNetwork } from '../lib/roadNetwork';
 import { createDrivingRoute, sampleDrivingRoute, searchPlaces, fetchDrivingRoute, matchDrivingRoute, routeGuidance, DEFAULT_START, DEFAULT_END } from '../lib/routes';
+import { MOTORWAY_BUS_JOURNEYS } from '../lib/motorwayBus';
 import type { Coordinate } from '../lib/routeData';
 import type { Feature, LineString } from 'geojson';
 const road = (coordinates: Coordinate[], properties = {}): Feature<LineString> => ({ type: 'Feature', properties: { class: 'street', ...properties }, geometry: { type: 'LineString', coordinates } });
@@ -288,6 +289,32 @@ test('Directions uses returned road geometry and snapped endpoints', async () =>
     assert.equal(route.durationSeconds, 300);
   } finally { globalThis.fetch = original; }
 });
+
+for (const [direction, from, through, to, bearing, snappedTerminal] of [
+  ['outbound', '74.23851,31.4691', '72.58316,30.85493', '71.51116,30.20973', 245, [71.51125, 30.20975]],
+  ['return', '71.51116,30.20973', '72.58307,30.85503', '74.23851,31.4691', 49, [74.23857, 31.46911]],
+] satisfies ['outbound' | 'return', string, string, string, number, Coordinate][]) {
+  test(`motorway bus ${direction} routes between the Daewoo terminals on the correct M-3 carriageway`, async (t) => {
+    const { start, end, via } = MOTORWAY_BUS_JOURNEYS[direction];
+    const coordinates = [start.coordinate, ...via.map(point => point.coordinate), snappedTerminal];
+    const signal = new AbortController().signal;
+    const fetchRoute = t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
+      const url = new URL(input);
+      assert.equal(url.pathname, `/directions/v5/mapbox/driving/${from};${through};${to}`);
+      assert.equal(url.searchParams.get('waypoints'), '0;2');
+      assert.equal(url.searchParams.get('bearings'), `;${bearing},75;`);
+      assert.equal(url.searchParams.get('radiuses'), 'unlimited;100;unlimited');
+      assert.equal(url.searchParams.get('steps'), 'true');
+      assert.equal(options.signal, signal);
+      return Response.json({ code: 'Ok', routes: [{ geometry: { type: 'LineString', coordinates }, duration: 12000 }] });
+    });
+    const route = await fetchDrivingRoute(start, end, 'pk.test', signal, via);
+    assert.equal(fetchRoute.mock.callCount(), 1);
+    assert.deepEqual(route.start, start);
+    assert.deepEqual(route.end, { ...end, coordinate: snappedTerminal });
+    assert.deepEqual(sampleDrivingRoute(route, route.distanceKm).position, snappedTerminal);
+  });
+}
 
 test('planned route guidance counts down to the returned maneuver and clears it when passed', async () => {
   const original = globalThis.fetch;

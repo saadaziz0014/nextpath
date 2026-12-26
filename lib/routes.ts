@@ -104,10 +104,19 @@ export function sampleDrivingRoute(route: DrivingRoute, km: number) {
   return { position, bearing: (bearing(from, to) + 360) % 360 };
 }
 
-export async function fetchDrivingRoute(start: Place, end: Place, token: string, signal: AbortSignal): Promise<DrivingRoute> {
+export interface RouteThroughPoint { coordinate: Coordinate; bearing: number }
+
+export async function fetchDrivingRoute(start: Place, end: Place, token: string, signal: AbortSignal, via: readonly RouteThroughPoint[] = []): Promise<DrivingRoute> {
   if (distance(start.coordinate, end.coordinate) < .01) throw new Error('Choose different start and destination points.');
-  const coordinates = `${start.coordinate.join(',')};${end.coordinate.join(',')}`;
+  const points = [start.coordinate, ...via.map(point => point.coordinate), end.coordinate];
+  const coordinates = points.map(point => point.join(',')).join(';');
   const params = new URLSearchParams({ access_token: token, geometries: 'geojson', overview: 'full', steps: 'true', language: 'en' });
+  if (via.length) {
+    // Keep the route on the intended carriageway without adding intermediate arrivals.
+    params.set('waypoints', `0;${points.length - 1}`);
+    params.set('bearings', ['', ...via.map(point => `${point.bearing},75`), ''].join(';'));
+    params.set('radiuses', ['unlimited', ...via.map(() => '100'), 'unlimited'].join(';'));
+  }
   const response = await fetch(`https://api.mapbox.com/directions/v5/mapbox/driving/${coordinates}?${params}`, { signal });
   if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? 'Mapbox could not authorize routing. Check your token and allowed URLs.' : response.status === 429 ? 'Mapbox request limit reached. Try again shortly.' : 'Unable to fetch a road route. Please try again.');
   const data = await response.json();

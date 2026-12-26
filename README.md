@@ -66,6 +66,7 @@ use your Mapbox account and are subject to its usage limits and billing.
 | Mode | Open | Included experience |
 | --- | --- | --- |
 | Roads | [Drive & Explore](http://localhost:5555/) | Select places, drive freely, or play a planned road route |
+| Motorway bus | [Lahore ↔ Multan](http://localhost:5555/bus) | Drive or play back an intercity coach journey via M-3 and M-4 |
 | Pakistan Rail | [Train journeys](http://localhost:5555/rail) | 13 named train profiles, intermediate starts, reverse and cruise |
 | Orange Line | [Lahore metro](http://localhost:5555/metro) | Ali Town ↔ Dera Gujran; 26 stations; five electric cars |
 | Lahore Metrobus | [Lahore](http://localhost:5555/metrobus) | Shahdara ↔ Gajjumata; 27 stations; red articulated bus |
@@ -82,8 +83,8 @@ certified current timetables.
 
 ### Choose a journey
 
-1. Open **Journey** in the upper right. The same panel links to Pakistan Rail,
-   Orange Line and Metrobus.
+1. Open **Journey** in the upper right. The same panel links to Motorway bus,
+   Pakistan Rail, Orange Line and Metrobus.
 2. Search for a starting place and select a result, or pick a point on the map.
    Coordinate input accepts `latitude, longitude`, such as `31.5204, 74.3587`.
 3. Choose **Free drive from start** to drive without a destination. The car
@@ -130,7 +131,7 @@ shows the browser's own reason and points to the browser or system setting to fi
 | **A / D** | Hold to steer through junctions in Free drive, or press to choose an exit on a planned drive |
 | **Enter / Straight** | Commit the available straight exit on a planned drive |
 | **Pause / Reset** | Suspend driving / return to the selected start |
-| **Cockpit / Chase** | Switch between the driver's seat and the view behind the car |
+| **Map view / Cockpit** | Switch between the top-down navigation map and the driver's seat |
 | **Follow car / Route overview** | Return to the selected driving camera / show the planned trip |
 
 In **Free drive**, hold A or D while moving to steer through the next
@@ -199,7 +200,19 @@ Open **Controls** for camera and mode selection, distance and playback
 settings. On phones, acceleration and braking sit to the left of the steering
 buttons in a single touch row. The junction hint stays near the lower edge.
 
-Road driving opens in **Cockpit**, an eye-height view with a live speedometer
+Road driving and Motorway bus open in **Map view**, a flat, heading-up
+navigation map with the vehicle marker and route line. Building footprints
+are muted so roads and labels stand out. Drag or rotate the map to explore, then use **Follow car**
+or **Follow bus** to recenter. Wheel, button and pinch zoom are available,
+and following keeps the chosen zoom until you recenter.
+
+Select the **mini-map** to open a full-screen, north-up journey map. Pan or
+zoom to inspect nearby roads, and use **Center on vehicle** to return to
+your position. The map shows the planned route when there is one and opens
+even when the vehicle has no connected road. Motion pauses while the map is
+open. Select **Close map** or press Escape to return to the driving view.
+
+In the road simulator, choose **Cockpit** in **Controls** for an eye-height view with a live speedometer
 in km/h. The steering wheel turns with held steering and follows the car
 through bends. The camera looks into connected bends as the car follows the
 road. The steering wheel is on the right, with the speedometer next to it
@@ -208,13 +221,35 @@ the junction countdown, follows the sedan's position and heading, and traces
 upcoming exits, and shows the planned route when there is one. Both maps use
 Mapbox tiles.
 
-Choose **Chase** in **Controls** to follow behind the blue sedan at zoom
-19.75 and pitch 75. Nearby buildings use heights from the map tiles where
-available. Both views adapt to the planner and controls. Drag or rotate the
-main map to explore, then use **Follow car** or select a camera to return.
-Wheel, button and pinch zoom are available in Chase and exploration. Chase
-keeps the chosen zoom until you recenter. Reduced-motion preferences disable
-animated overview and place-selection transitions.
+Nearby buildings in Cockpit use heights from the map tiles where available.
+Both views adapt to the planner and controls. Reduced-motion preferences
+disable animated overview and place-selection transitions.
+
+## Motorway bus
+
+Open **Journey → Motorway bus**, choose **Lahore to Multan** or **Multan to
+Lahore** under **Journey direction**, then select **Start bus journey**. Both
+directions serve the Daewoo Bus Terminal at Thokar Niaz Baig in Lahore and the
+main Daewoo terminal on Khanewal Road at Gaddafi Chowk in Multan. The bus follows local
+roads at both ends and takes M-3 and M-4 between the cities. The coach uses the
+flat navigation map, with the same manual road controls and optional route
+playback. Mapbox Directions supplies the geometry and snaps both terminal
+points to its routable road network.
+
+During a manual bus journey, turn on **Controls → Free steering** to hold
+**A** or **D** through junctions, or hold the corresponding touch arrow.
+Switching steering styles keeps your current position and the route line.
+At a fork, **Take exit** appears within 50 metres on any extra connected
+branch without a steering key, so you can select that branch on the map.
+
+The corridor and routing points were reviewed on 26 December 2026. M-3 runs
+from Lahore to Abdul Hakeem, where M-4 continues towards Multan. [NHMP motorway network](https://nhmp.gov.pk/storage/yearbooks/Year%20Book%20Final%202025-26.pdf#page=6)
+
+Both directions use the mapped terminal locations and route through the
+corresponding carriageway on M-3. [Daewoo terminals](https://daewoo.com.pk/Home/Terminals),
+[OSM Thokar terminal](https://www.openstreetmap.org/node/4770908181),
+[M-3](https://www.openstreetmap.org/way/1428997190),
+[Multan main terminal](https://www.waze.com/en-GB/live-map/directions/pk/punjab/multan/daewoo-terminal-multan-%28main%29?to=place.ChIJqx1gIiU0OzkRxFQlpmRynwc)
 
 ## Pakistan Rail
 
