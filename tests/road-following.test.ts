@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { destination, distance } from '@turf/turf';
 import { RoadNetwork } from '../lib/roadNetwork';
+import { CENTERED_LANE_STEERING, steerWithinRoad } from '../lib/driving';
 import type { Coordinate } from '../lib/routeData';
 import type { Feature, LineString } from 'geojson';
 
@@ -183,4 +184,44 @@ test('a shallow motorway ramp remains selectable when straight and side streets 
   const turned = graph.advance(near, .06, null, decision);
   assert.equal(turned.blocked, null);
   assert.equal(graph.sample(turned.cursor).name, 'Motorway ramp');
+});
+
+test('holding Free drive steering changes lanes before a junction and releasing it holds the position', () => {
+  const graph = new RoadNetwork();
+  graph.ingest([road([start, at(start, 0, 350)], { class: 'motorway', oneway: 'true' })]);
+  let cursor = graph.nearest(start, 0)!;
+  let steering = CENTERED_LANE_STEERING;
+  for (let step = 0; step < 30; step++) {
+    const result = graph.advance(cursor, .0015, null, null, 'right');
+    cursor = result.cursor;
+    steering = steerWithinRoad(steering, graph.sample(cursor), 'right', result.movedKm * 1000, .1);
+  }
+  const center = graph.sample(cursor);
+  assert.equal(graph.junction(cursor), null);
+  assert.equal(steering.offsetMeters, center.lateralOffsetLimit);
+  const heldLane = steerWithinRoad(steering, center, null, 1.5, .1);
+  assert.ok(heldLane.position[0] > center.position[0]);
+  assert.ok(Math.abs(distance(center.position, heldLane.position) * 1000 - 3.2) < .001);
+  assert.equal(heldLane.offsetMeters, steering.offsetMeters);
+  assert.equal(steerWithinRoad(heldLane, center, 'left', 0, .1).offsetMeters, heldLane.offsetMeters);
+  assert.ok(steerWithinRoad(heldLane, center, 'left', 1.5, .1).offsetMeters < heldLane.offsetMeters);
+});
+
+test('lane positioning stays on the road graph and tightens to the connected ramp', () => {
+  const graph = new RoadNetwork();
+  graph.ingest([
+    road([start, at(junction, 0, 160)], { class: 'motorway', name: 'Motorway', oneway: 'true' }),
+    road([junction, at(junction, 40, 100)], { class: 'motorway_link', name: 'Exit ramp', oneway: 'true' }),
+  ]);
+  const cursor = graph.nearest(start, 0)!;
+  const near = graph.advance(cursor, distance(start, junction) - .005, null).cursor;
+  const linedUp = steerWithinRoad({ offsetMeters: 3.2, yawDegrees: 0 }, graph.sample(near), 'right', 1.5, .1);
+  assert.equal(linedUp.offsetMeters, 3.2, 'splitting the motorway at the ramp preserves its width');
+  const straight = graph.advance(near, .02, null);
+  assert.equal(graph.sample(straight.cursor).name, 'Motorway', 'lane position alone does not select an exit');
+  const exited = graph.advance(near, .02, null, null, 'right');
+  const ramp = graph.sample(exited.cursor);
+  assert.equal(ramp.name, 'Exit ramp');
+  const onRamp = steerWithinRoad(linedUp, ramp, 'right', 1.5, .1);
+  assert.ok(distance(ramp.position, onRamp.position) * 1000 <= .551, 'the narrower ramp limits the offset');
 });

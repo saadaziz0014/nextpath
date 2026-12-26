@@ -5,7 +5,7 @@ import mapboxgl, { type Map as MapboxMap, type Marker } from 'mapbox-gl';
 import { distance } from '@turf/turf';
 import { RoadNetwork, TURN_CONTROLS, TURN_SELECTION_METERS, type RoadCursor, type Turn, type JunctionDecision, type JunctionExit } from '@/lib/roadNetwork';
 import { DEFAULT_START, matchDrivingRoute, routeGuidance, sampleDrivingRoute, type DrivingRoute, type Place } from '@/lib/routes';
-import { heldSteering, isDrivingKey, nextSteeringWheel, nextVelocity, type DriveKey, type RoadVehicleState, type SteeringDirection, type SteeringWheelState } from '@/lib/driving';
+import { CENTERED_LANE_STEERING, heldSteering, isDrivingKey, nextSteeringWheel, nextVelocity, steerWithinRoad, type DriveKey, type RoadVehicleState, type SteeringDirection, type SteeringWheelState } from '@/lib/driving';
 import { smoothBearing } from '@/lib/simulation';
 import { roadCarSvg, roadVehicleWidthPixels, roadCoachSvg } from '@/lib/roadVehicle';
 import type { PlaybackSpeed } from '@/lib/routeData';
@@ -42,6 +42,7 @@ export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }:
   const markerRef = useRef<Marker | null>(null);
   const steeringWheelElementRef = useRef<HTMLDivElement | null>(null);
   const steeringWheelRef = useRef<SteeringWheelState>({ angle: 0, roadTurn: 0 });
+  const laneSteeringRef = useRef(CENTERED_LANE_STEERING);
   const stateRef = useRef<RoadVehicleState>(initialVehicle);
   const startRef = useRef<RoadVehicleState>(initialVehicle);
   const routeRef = useRef<DrivingRoute | null>(null);
@@ -119,7 +120,7 @@ export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }:
       const distance = junction.meters < 1 ? 'At junction' : `Junction in ${Math.ceil(junction.meters)} m`;
       junctionHint = `${distance} · ${turns.map(turn => `${freeSteering && turn === 'straight' ? 'W' : TURN_CONTROLS[turn]} ${turn}`).join(' / ')}`;
     } else if (junction && !junctionHint) junctionHint = 'Road ends ahead. Brake or reverse.';
-    setTelemetry({ roadLevel: road?.roadLevel ?? null, junctionHint, navigationHint, openTurns, roadName: road?.name ?? '', roadsReady: !!cursor, speedKmh: state.velocity * 3.6, traveledKm: state.traveledKm, remainingKm, progress: route ? Math.min(100, routeDistanceRef.current / route.distanceKm * 100) : 0, arrived, position: state.position, heading: state.heading });
+    setTelemetry({ roadLevel: road?.roadLevel ?? null, junctionHint, navigationHint, openTurns, roadName: road?.name ?? '', roadsReady: !!cursor, speedKmh: state.velocity * 3.6, traveledKm: state.traveledKm, remainingKm, progress: route ? Math.min(100, routeDistanceRef.current / route.distanceKm * 100) : 0, arrived, position: state.position, heading: (state.heading + laneSteeringRef.current.yawDegrees + 360) % 360 });
     setCanChooseBranch(coach && canChooseExit && exits.some(exit => !exit.turns.length));
     return arrived;
   }, [coach, updateVoice]);
@@ -129,7 +130,8 @@ export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }:
     const marker = markerRef.current;
     if (!map || !marker || marker.getElement().style.display === 'none') return;
     const scale = mapboxgl.MercatorCoordinate.fromLngLat(stateRef.current.position).meterInMercatorCoordinateUnits();
-    marker.getElement().style.setProperty('--vehicle-width', `${roadVehicleWidthPixels(map.getZoom(), scale, coach, followRef.current).toFixed(2)}px`);
+    const useNavigationSize = followRef.current && !freeDriveRef.current;
+    marker.getElement().style.setProperty('--vehicle-width', `${roadVehicleWidthPixels(map.getZoom(), scale, coach, useNavigationSize).toFixed(2)}px`);
   }, [coach]);
 
   const renderVehicle = useCallback((dt = 0, recenter = false) => {
@@ -141,7 +143,7 @@ export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }:
     const onRoad = inJourney && (modeRef.current === 'playback' || !!cursorRef.current);
     const cockpit = followRef.current && onRoad && cameraViewRef.current === 'cockpit';
     marker.getElement().style.display = onRoad && !cockpit ? '' : 'none';
-    if (onRoad && !cockpit) marker.setLngLat(vehicle.position).setRotation(vehicle.heading);
+    if (onRoad && !cockpit) marker.setLngLat(vehicle.position).setRotation(vehicle.heading + laneSteeringRef.current.yawDegrees);
     const cursor = cockpit && modeRef.current === 'drive' ? cursorRef.current : null;
     if (recenter && cursor) cockpitHeadingRef.current = cockpitLookAheadHeading(networkRef.current, cursor, vehicle);
     const heading = cursor ? cockpitHeadingRef.current : vehicle.heading;
@@ -157,7 +159,7 @@ export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }:
         if (current.top !== padding.top || current.bottom !== padding.bottom || current.left !== padding.left || current.right !== padding.right) map.setPadding(padding);
         const camera = map.getFreeCameraOptions();
         camera.position = mapboxgl.MercatorCoordinate.fromLngLat(vehicle.position, COCKPIT_CAMERA.heightMeters);
-        camera.setPitchBearing(COCKPIT_CAMERA.pitch, cameraHeadingRef.current);
+        camera.setPitchBearing(COCKPIT_CAMERA.pitch, cameraHeadingRef.current + laneSteeringRef.current.yawDegrees);
         map.setFreeCameraOptions(camera);
       } finally {
         applyingCockpitRef.current = false;
@@ -241,6 +243,7 @@ export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }:
   const reset = useCallback(() => {
     clearInput();
     resetVoice();
+    laneSteeringRef.current = CENTERED_LANE_STEERING;
     stateRef.current = { ...startRef.current, position: [...startRef.current.position] };
     decisionRef.current = null;
     routeDistanceRef.current = 0; cursorRef.current = null; blockedRef.current = null;
@@ -279,6 +282,26 @@ export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }:
     followRef.current = true; setFollowing(true);
     reset();
   }, [reset]);
+
+  const continueFreeDrive = useCallback(() => {
+    if (!routeRef.current) return null;
+    const wasPlayback = modeRef.current === 'playback';
+    routeRef.current = null;
+    freeDriveRef.current = true; setFreeDriving(true);
+    modeRef.current = 'drive'; setModeState('drive');
+    startRef.current = { ...stateRef.current, velocity: 0, traveledKm: 0, routeKm: 0 };
+    decisionRef.current = null;
+    blockedRef.current = null;
+    routeDistanceRef.current = 0;
+    resetVoice();
+    // Manual driving already has a connected cursor, with its backing history.
+    // Playback needs to find a road at the current position before taking input.
+    if (wasPlayback) clearInput();
+    initializeRoad();
+    updateTelemetry();
+    renderVehicle();
+    return startRef.current.position;
+  }, [clearInput, initializeRoad, renderVehicle, resetVoice, updateTelemetry]);
   const setMode = useCallback((next: SimulationMode) => {
     if (!routeRef.current && !freeDriveRef.current) return;
     if (next === 'playback' && !routeRef.current) return;
@@ -390,6 +413,7 @@ export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }:
         // One loop owns both manual physics and playback. Background/tab stalls
         // cannot accumulate time; only HUD updates cause React renders (~10Hz).
         const previousVehicle = stateRef.current;
+        const previousLaneSteering = laneSteeringRef.current;
         if (modeRef.current === 'drive') {
           if (cursorRef.current) {
             steering = (freeDriveRef.current || routeFreeSteeringRef.current) ? heldSteering(keysRef.current) : null;
@@ -400,7 +424,13 @@ export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }:
             cursorRef.current = result.cursor; blockedRef.current = result.blocked;
             const sample = networkRef.current.sample(result.cursor);
             headingChange = (smoothBearing(previousVehicle.heading, sample.heading, 1) - previousVehicle.heading) * Math.sign(signedKm);
-            stateRef.current = { ...stateRef.current, position: sample.position, heading: sample.heading, velocity: result.blocked ? 0 : velocity, traveledKm: stateRef.current.traveledKm + result.movedKm };
+            let position = sample.position;
+            if (freeDriveRef.current) {
+              const pose = steerWithinRoad(previousLaneSteering, sample, steering, Math.sign(signedKm) * result.movedKm * 1000, dt);
+              laneSteeringRef.current = pose;
+              position = pose.position;
+            }
+            stateRef.current = { ...stateRef.current, position, heading: sample.heading, velocity: result.blocked ? 0 : velocity, traveledKm: stateRef.current.traveledKm + result.movedKm };
           } else stateRef.current = { ...stateRef.current, velocity: 0 };
         }
         else if (routeRef.current) {
@@ -416,7 +446,8 @@ export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }:
         const moving = Math.abs(stateRef.current.velocity) > .001 || Math.abs(previousVehicle.velocity) > .001;
         const heading = followRef.current && cameraViewRef.current === 'cockpit' && cursorRef.current ? cockpitHeadingRef.current : stateRef.current.heading;
         const turningCamera = Math.abs(smoothBearing(cameraHeadingRef.current, heading, 1) - cameraHeadingRef.current) > .01;
-        if (moving || turningCamera) renderVehicle(dt);
+        const laneYawChanged = Math.abs(laneSteeringRef.current.yawDegrees - previousLaneSteering.yawDegrees) > .01;
+        if (moving || turningCamera || laneYawChanged) renderVehicle(dt);
         if (now - lastUiUpdate >= 100) {
           if (updateTelemetry() && modeRef.current === 'playback') { activeRef.current = false; setActive(false); clearInput(); updateTelemetry(); }
           lastUiUpdate = now;
@@ -443,7 +474,7 @@ export function useVehicleSimulation({ update: updateVoice, reset: resetVoice }:
     };
   }, [clearInput, chooseTurn, renderVehicle, setKey, updateTelemetry]);
 
-  return { getSearchProximity, freeDriving, freeSteering: freeDriving || routeFreeSteering, startFreeDrive, ready, mode, active, following, cameraView, speed, telemetry, junctionExits, canChooseBranch, attachMap, attachSteeringWheel, configureRoute, relocate, setMode, toggle, reset, suspend, stop, explore, focusPlace, follow, setCameraView, overview, setSpeed, setKey, chooseTurn, chooseExit, toggleFreeSteering };
+  return { getSearchProximity, freeDriving, freeSteering: freeDriving || routeFreeSteering, startFreeDrive, continueFreeDrive, ready, mode, active, following, cameraView, speed, telemetry, junctionExits, canChooseBranch, attachMap, attachSteeringWheel, configureRoute, relocate, setMode, toggle, reset, suspend, stop, explore, focusPlace, follow, setCameraView, overview, setSpeed, setKey, chooseTurn, chooseExit, toggleFreeSteering };
 }
 
 

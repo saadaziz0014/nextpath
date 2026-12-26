@@ -75,7 +75,8 @@ export default function PlaybackControls(props: Props) {
       {mode === 'drive' ? <div className="flex items-center justify-between gap-4">
         <div className="text-[11px] leading-5 text-slate-400">
           <p><b className="text-slate-200">W</b> accelerate · <b className="text-slate-200">S</b> brake / reverse</p>
-          <p className="text-sky-300">{freeSteering ? 'Hold A / D to steer at junctions.' : `Choose a turn within ${TURN_SELECTION_METERS} m.`}</p>
+          <p className="text-sky-300">{freeDriving ? 'Hold A / D to change lanes and steer at junctions.' :
+            freeSteering ? 'Hold A / D to steer at junctions.' : `Choose a turn within ${TURN_SELECTION_METERS} m.`}</p>
         </div>
         <div className="hidden grid-cols-3 gap-1 min-[1024px]:grid">
           <div /><DriveButton driveKey="w" label="Accelerate (hold W)" disabled={!ready || !active} onKey={onKey} /><div />

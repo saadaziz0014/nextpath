@@ -57,7 +57,10 @@ function ApproximateAction({ endpoint, disabled, onApproximate }: { endpoint: En
 }
 
 interface Props {
-  busJourney?: { direction: MotorwayBusDirection; onDirectionChange: (direction: MotorwayBusDirection) => void };
+  busJourney?: {
+    direction: MotorwayBusDirection; onDirectionChange: (direction: MotorwayBusDirection) => void;
+    freeMode: boolean; onModeChange: (free: boolean) => void;
+  };
   expanded: boolean; onExpanded: (expanded: boolean) => void;
   locating: Endpoint | null; locationError: string | null; onUseLocation: (endpoint: Endpoint) => void;
   fallbackEndpoint: Endpoint | null; onApproximate: (endpoint: Endpoint) => void;
@@ -72,6 +75,7 @@ interface Props {
 }
 export default function RoutePlanner({ busJourney, locating, locationError, onUseLocation, fallbackEndpoint, onApproximate, getSearchProximity, token, start, end, picking, loading, ready, error, hasRoute, onFreeDrive, onEdit, onSelect, onPick, onBuild, onPreset, onOverview, expanded, onExpanded: setExpanded }: Props) {
   const [country, setCountry] = useState<'pk' | 'worldwide'>('pk');
+  const freeBus = busJourney?.freeMode === true;
   return <section aria-label="Route planner" className="road-journey">
     <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls={expanded ? 'road-journey-panel' : undefined} className="road-sidebar-button glass">{busJourney ? <><BusFront size={16} aria-hidden="true" /> Motorway bus</> : 'Journey'} {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
     {expanded && <div id="road-journey-panel" className="road-sidebar-panel glass space-y-3 overflow-y-auto rounded-2xl p-4">
@@ -82,7 +86,13 @@ export default function RoutePlanner({ busJourney, locating, locationError, onUs
         <Link href="/metro" className="rounded-lg px-2 py-2 text-orange-300 hover:bg-slate-800">Orange Line</Link>
         <Link href="/metrobus" className="rounded-lg px-2 py-2 text-rose-300 hover:bg-slate-800">Metrobus</Link>
       </nav>
-      {busJourney ? <div className="space-y-2">
+      {busJourney && <div role="group" aria-label="Bus driving mode" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-950/60 p-1 text-sm">
+        <button type="button" onClick={() => busJourney.onModeChange(false)} aria-pressed={!freeBus}
+          className="rounded-lg px-2 py-2 font-semibold text-slate-300 aria-pressed:bg-slate-700 aria-pressed:text-teal-200">Terminal route</button>
+        <button type="button" onClick={() => busJourney.onModeChange(true)} aria-pressed={freeBus}
+          className="rounded-lg px-2 py-2 font-semibold text-slate-300 aria-pressed:bg-slate-700 aria-pressed:text-teal-200">Free drive</button>
+      </div>}
+      {busJourney && !freeBus ? <div className="space-y-2">
         <h1 className="text-sm font-semibold text-teal-100">M-3 and M-4 motorway journey</h1>
         <label className="flex items-center justify-between gap-2 text-xs text-slate-300">Journey direction
           <select value={busJourney.direction} onChange={event => busJourney.onDirectionChange(event.target.value as MotorwayBusDirection)} className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-2">
@@ -95,14 +105,14 @@ export default function RoutePlanner({ busJourney, locating, locationError, onUs
       <label className="flex items-center justify-between gap-2 text-xs text-slate-300">Search region<select aria-label="Search region" value={country} onChange={event => setCountry(event.target.value as 'pk' | 'worldwide')} className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-2"><option value="pk">Pakistan</option><option value="worldwide">Worldwide</option></select></label>
       <p className="text-[11px] text-slate-400">Nearby results are prioritized using the map view. Add a city name for a distant place.</p>
       <PlaceSearch locating={locating === 'start'} onUseLocation={() => onUseLocation('start')} key={`${country}-start`} country={country} getSearchProximity={getSearchProximity} label="Start" draft={start} token={token} disabled={!ready || loading} onEdit={query => onEdit('start', query)} onSelect={place => onSelect('start', place)} onPick={() => { onPick('start'); setExpanded(false); }} />
-      <button disabled={!ready || loading || !start.place} onClick={() => { onFreeDrive(); setExpanded(false); }} className="w-full rounded-xl border border-sky-400 px-4 py-2.5 text-sm font-semibold text-sky-300 disabled:opacity-40">Free drive from start</button>
-      <p className="text-[11px] text-slate-400">Hold A or D to steer through connected streets without a destination.</p>
-      <PlaceSearch locating={locating === 'end'} onUseLocation={() => onUseLocation('end')} key={`${country}-end`} country={country} getSearchProximity={getSearchProximity} label="Destination" draft={end} token={token} disabled={!ready || loading} onEdit={query => onEdit('end', query)} onSelect={place => onSelect('end', place)} onPick={() => { onPick('end'); setExpanded(false); }} />
+      <button disabled={!ready || loading || !start.place} onClick={() => { onFreeDrive(); setExpanded(false); }} className="w-full rounded-xl border border-sky-400 px-4 py-2.5 text-sm font-semibold text-sky-300 disabled:opacity-40">{freeBus ? 'Drive from selected start' : 'Free drive from start'}</button>
+      <p className="text-[11px] text-slate-400">Hold A or D while moving to adjust your lane position and take connected turns.</p>
+      {!freeBus && <PlaceSearch locating={locating === 'end'} onUseLocation={() => onUseLocation('end')} key={`${country}-end`} country={country} getSearchProximity={getSearchProximity} label="Destination" draft={end} token={token} disabled={!ready || loading} onEdit={query => onEdit('end', query)} onSelect={place => onSelect('end', place)} onPick={() => { onPick('end'); setExpanded(false); }} />}
       {locating && <p role="status" className="text-xs text-sky-300">Finding your location for your {locating === 'start' ? 'start' : 'destination'}...</p>}
       {locationError && <div role="alert" className="space-y-2"><p className="text-xs text-amber-300">{locationError}</p>{fallbackEndpoint && <ApproximateAction endpoint={fallbackEndpoint} disabled={!ready || loading || locating !== null} onApproximate={() => onApproximate(fallbackEndpoint)} />}</div>}
       <p className="text-[11px] text-slate-500">Search then choose a result, or use the target buttons to pick on the map.</p>
       </>}
-      {(!busJourney || !hasRoute) && <button disabled={!ready || loading || !start.place || !end.place} onClick={() => { onBuild(); setExpanded(false); }} className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-400 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-40">{loading && <LoaderCircle size={16} className="animate-spin" />}{loading ? 'Finding road route…' : busJourney ? 'Start bus journey' : 'Build road route'}</button>}
+      {!freeBus && (!busJourney || !hasRoute) && <button disabled={!ready || loading || !start.place || !end.place} onClick={() => { onBuild(); setExpanded(false); }} className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-400 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-40">{loading && <LoaderCircle size={16} className="animate-spin" />}{loading ? 'Finding road route…' : busJourney ? 'Start bus journey' : 'Build road route'}</button>}
       {error && <p role="alert" className="text-xs text-amber-300">{error}</p>}
       {(!busJourney || hasRoute) && <div className="flex justify-between gap-3 text-xs">{!busJourney && <button disabled={loading} onClick={onPreset} className="text-slate-400 underline underline-offset-4 disabled:opacity-40">Lahore → Karachi example</button>}{hasRoute && <button onClick={onOverview} className="text-sky-300">Route overview</button>}</div>}
     </div>}

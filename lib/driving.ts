@@ -1,3 +1,4 @@
+import { destination } from '@turf/turf';
 import type { Coordinate } from './routeData';
 export type DriveKey = 'w' | 'a' | 's' | 'd';
 export type SteeringDirection = 'left' | 'right';
@@ -25,6 +26,31 @@ export function isDrivingKey(key: string): key is DriveKey { return ['w', 'a', '
 export function heldSteering(keys: ReadonlySet<DriveKey>): SteeringDirection | null {
   const direction = Number(keys.has('d')) - Number(keys.has('a'));
   return direction < 0 ? 'left' : direction > 0 ? 'right' : null;
+}
+
+export interface LaneSteeringState { offsetMeters: number; yawDegrees: number }
+export const CENTERED_LANE_STEERING: LaneSteeringState = { offsetMeters: 0, yawDegrees: 0 };
+
+/** Simulate lateral steering within the current road. Only the road cursor
+ * can choose a connected edge, so the lateral position never selects a road. */
+export function steerWithinRoad(
+  previous: LaneSteeringState,
+  road: { position: Coordinate; heading: number; lateralOffsetLimit: number },
+  direction: SteeringDirection | null,
+  traveledMeters: number,
+  dt: number,
+) {
+  const clampToRoad = (offset: number) => Math.max(-road.lateralOffsetLimit, Math.min(road.lateralOffsetLimit, offset));
+  const side = direction === 'right' ? 1 : direction === 'left' ? -1 : 0;
+  const lateralStep = Math.min(Math.abs(traveledMeters) * .16, dt * 1.6) * Math.sign(traveledMeters) * side;
+  const initialOffset = clampToRoad(previous.offsetMeters);
+  const offsetMeters = clampToRoad(initialOffset + lateralStep);
+  const yaw = traveledMeters ? Math.atan((offsetMeters - initialOffset) / traveledMeters) * (180 / Math.PI) : 0;
+  const yawDegrees = previous.yawDegrees + (yaw - previous.yawDegrees) * (1 - Math.exp(-dt * 10));
+  const position = offsetMeters
+    ? destination(road.position, offsetMeters / 1000, road.heading + 90).geometry.coordinates as Coordinate
+    : road.position;
+  return { offsetMeters, yawDegrees, position };
 }
 
 export interface SteeringWheelState { angle: number; roadTurn: number }

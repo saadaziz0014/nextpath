@@ -49,7 +49,7 @@ content/link checks, rather than a new app build or tests mirroring prose.
 | URL | Mode | Current coverage |
 | --- | --- | --- |
 | / | Road | Route planning, route playback and free city driving |
-| /bus | Motorway bus | Lahore ↔ Multan via M-3 and M-4, manual driving and playback |
+| /bus | Motorway bus | Lahore ↔ Multan via M-3 and M-4, plus free driving from any mapped road |
 | /rail | Pakistan Rail | Train services plus corridor exploration |
 | /metro | Orange Line | Ali Town–Dera Gujran; 26 stations, both directions |
 | /metrobus | Lahore Metrobus | Shahdara–Gajjumata; 27 stations |
@@ -79,6 +79,11 @@ The destination terminal requires switching direction before departing.
   on the flat navigation map. Its presets and routing points live in lib/motorwayBus.ts.
   Manual bus journeys can switch to held steering without clearing the route.
   Extra connected branches without a key can be selected on the map within 50 metres.
+  Bus Free drive shares the car's place picker and connected-road driving. Switching
+  from a terminal route starts Free drive at the current vehicle position.
+  Held A/D also moves each road vehicle laterally while it rolls in Free drive.
+  The lateral envelope is estimated by road class and direction, and the road
+  graph controls which ramps and roads are connected.
 - app/components/RailSimulator.tsx and RailMap.tsx own rail presentation and
   lifecycle. lib/rail/ separates trains, datasets, departure, track sampling,
   single/double track sections, physics, journey boundaries, cruise, consist and

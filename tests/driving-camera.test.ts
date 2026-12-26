@@ -77,6 +77,7 @@ test('the cockpit looks into a connected bend while leaving the actual heading a
   const pose = { ...graph.sample(cursor), velocity: 5, traveledKm: 0, routeKm: 0 };
   const look = cockpitLookAheadHeading(graph, cursor, pose);
   assert.ok(look > 0 && look < pose.heading);
+  assert.equal(cockpitLookAheadHeading(graph, cursor, { ...pose, position: [74.000035, 31] }), look);
   assert.equal(cockpitLookAheadHeading(graph, cursor, { ...pose, velocity: -1 }), pose.heading);
   assert.deepEqual(graph.sample(cursor).position, start);
   assert.equal(cursor.history.length, 0);

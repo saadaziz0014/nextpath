@@ -66,7 +66,7 @@ use your Mapbox account and are subject to its usage limits and billing.
 | Mode | Open | Included experience |
 | --- | --- | --- |
 | Roads | [Drive & Explore](http://localhost:5555/) | Select places, drive freely, or play a planned road route |
-| Motorway bus | [Lahore ↔ Multan](http://localhost:5555/bus) | Drive or play back an intercity coach journey via M-3 and M-4 |
+| Motorway bus | [Lahore ↔ Multan](http://localhost:5555/bus) | Drive a coach freely or run a terminal journey via M-3 and M-4 |
 | Pakistan Rail | [Train journeys](http://localhost:5555/rail) | 13 named train profiles, intermediate starts, reverse and cruise |
 | Orange Line | [Lahore metro](http://localhost:5555/metro) | Ali Town ↔ Dera Gujran; 26 stations; five electric cars |
 | Lahore Metrobus | [Lahore](http://localhost:5555/metrobus) | Shahdara ↔ Gajjumata; 27 stations; red articulated bus |
@@ -128,19 +128,24 @@ shows the browser's own reason and points to the browser or system setting to fi
 | --- | --- |
 | Hold **W** | Accelerate smoothly, up to 60 km/h |
 | Hold **S** | Brake, then reverse along driven history, up to 25 km/h |
-| **A / D** | Hold to steer through junctions in Free drive, or press to choose an exit on a planned drive |
+| **A / D** | Hold to change lane position and steer through junctions in Free drive, or press to choose an exit on a planned drive |
 | **Enter / Straight** | Commit the available straight exit on a planned drive |
 | **Pause / Reset** | Suspend driving / return to the selected start |
 | **Map view / Cockpit** | Switch between the top-down navigation map and the driver's seat |
 | **Follow car / Route overview** | Return to the selected driving camera / show the planned trip |
 
-In **Free drive**, hold A or D while moving to steer through the next
-connected exit in that direction. Hold the corresponding touch arrow on a
-phone. The highlighted exit follows your input. Release or change direction
-before crossing the junction to change which road you take. Steering works
-while approaching or waiting at a junction, and the car stays on connected
-road centre lines. If there's no legal way forward, brake and reverse along
-the road you already drove or use an available exit.
+In **Free drive**, hold **A** or **D** while moving to shift your lane position
+in either vehicle. Release the key to hold that position. Major one-way roads
+have simulated lane spacing, while small roads and ramps allow smaller
+adjustments. Lane spacing is estimated from road class because the [Mapbox
+Streets tiles](https://docs.mapbox.com/data/tilesets/reference/mapbox-streets-v8/)
+do not include lane counts for Pakistan.
+
+To take a ramp or turn, keep holding **A** or **D** through the connected
+fork. On a phone, hold the corresponding touch arrow. The highlighted exit
+follows your input, so you can change your choice before crossing the junction.
+If there's no legal way forward, brake and reverse along the road you already
+drove or use an available exit.
 
 The driving panel shows the distance and controls for the upcoming junction.
 While following the car, short map guides trace connected exits and label
@@ -235,6 +240,13 @@ roads at both ends and takes M-3 and M-4 between the cities. The coach uses the
 flat navigation map, with the same manual road controls and optional route
 playback. Mapbox Directions supplies the geometry and snaps both terminal
 points to its routable road network.
+
+Choose **Free drive** in the **Motorway bus** journey menu to roam the same
+connected roads available to the car. Search for a start, pick one on the
+map, or use your location, then select **Drive from selected start**. Hold
+**W** to accelerate, **S** to brake or reverse, and **A** or **D** to choose
+branches as you reach junctions. If you choose **Free drive** during a
+terminal trip, the bus continues from its current position without a destination.
 
 During a manual bus journey, turn on **Controls → Free steering** to hold
 **A** or **D** through junctions, or hold the corresponding touch arrow.

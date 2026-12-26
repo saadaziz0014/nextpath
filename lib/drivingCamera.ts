@@ -40,7 +40,9 @@ export function cockpitLookAheadHeading(network: RoadNetwork, cursor: RoadCursor
   const preview = network.advance(cursor, .026, null);
   if (preview.movedKm < .003) return vehicle.heading;
   const ahead = network.sample(preview.cursor).position;
-  return smoothBearing(vehicle.heading, bearing(vehicle.position, ahead), .75);
+  // Measure the bend from the road cursor, so an offset vehicle does not
+  // turn its camera toward the centre of a straight road.
+  return smoothBearing(vehicle.heading, bearing(network.sample(cursor).position, ahead), .75);
 }
 
 /** Keep the car below the centre of the unobstructed map, leaving road ahead. */

@@ -26,6 +26,7 @@ export default function MapSimulator({ motorwayBus = false }: { motorwayBus?: bo
   const [route, setRoute] = useState<DrivingRoute | null>(null);
   const voice = useNavigationVoice(!!route);
   const [busDirection, setBusDirection] = useState<MotorwayBusDirection>('outbound');
+  const [busFreeMode, setBusFreeMode] = useState(false);
   const busJourney = motorwayBus ? MOTORWAY_BUS_JOURNEYS[busDirection] : null;
   const initialStart = motorwayBus ? MOTORWAY_BUS_JOURNEYS.outbound.start : DEFAULT_START;
   const simulation = useVehicleSimulation(voice, initialStart, motorwayBus);
@@ -140,7 +141,7 @@ export default function MapSimulator({ motorwayBus = false }: { motorwayBus?: bo
     else setEnd({ query, place: null });
   };
   const build = async () => {
-    if (!start.place || !end.place || !token || !simulation.ready) return;
+    if (busFreeMode || !start.place || !end.place || !token || !simulation.ready) return;
     cancelRequest(); onPick(null); suspend(true);
     const controller = new AbortController(); requestRef.current = controller;
     setLoadingRoute(true); setRouteError(null);
@@ -176,6 +177,25 @@ export default function MapSimulator({ motorwayBus = false }: { motorwayBus?: bo
     setEnd(draft(journey.end));
     relocate(journey.start);
   };
+  const changeBusMode = (free: boolean) => {
+    if (free === busFreeMode || !busJourney) return;
+    onPick(null);
+    if (!free) {
+      setBusFreeMode(false);
+      changeBusDirection(busDirection);
+      return;
+    }
+    cancelRequest();
+    setRouteError(null);
+    setBusFreeMode(true);
+    const position = simulation.continueFreeDrive();
+    setRoute(null);
+    if (position) {
+      startRef.current = draft({ label: 'Current position', coordinate: position });
+      setStart(startRef.current);
+      setSidebar(null);
+    }
+  };
 
   const usable = simulation.ready && !mapError && !loadingRoute && picking === null;
   const showMiniMap = usable && (!!route || freeDriving);
@@ -184,7 +204,7 @@ export default function MapSimulator({ motorwayBus = false }: { motorwayBus?: bo
   const cockpit = showDrivingView && simulation.cameraView === 'cockpit';
   const driveStraight = useCallback(() => chooseTurn(null), [chooseTurn]);
   return <div data-road-simulator className="relative h-dvh min-h-[540px] w-full overflow-hidden bg-slate-950">
-    {validToken && <MapCanvas token={token!} route={route} start={showDrivingView ? null : route?.start ?? start.place} end={freeDriving ? null : route?.end ?? end.place} picking={!!picking} cockpit={cockpit} freeSteering={freeSteering} junctionExits={showDrivingView ? simulation.junctionExits : null} onReady={onReady} onFailure={onFailure} onInteraction={explore} onPick={mapPick} onChooseExit={simulation.active && simulation.canChooseBranch ? simulation.chooseExit : undefined} />}
+    {validToken && <MapCanvas token={token!} route={route} start={showDrivingView ? null : route?.start ?? start.place} end={freeDriving || busFreeMode ? null : route?.end ?? end.place} picking={!!picking} cockpit={cockpit} freeSteering={freeSteering} junctionExits={showDrivingView ? simulation.junctionExits : null} onReady={onReady} onFailure={onFailure} onInteraction={explore} onPick={mapPick} onChooseExit={simulation.active && simulation.canChooseBranch ? simulation.chooseExit : undefined} />}
     {cockpit && <div className="road-cockpit">
       <div className="road-cockpit-roof" aria-hidden="true" />
       <div className="road-cockpit-dash" aria-hidden="true" />
@@ -199,7 +219,7 @@ export default function MapSimulator({ motorwayBus = false }: { motorwayBus?: bo
       route={route} exits={simulation.junctionExits} cockpit={cockpit} expanded={fullMapOpen} onExpanded={showFullMap} junctionHint={simulation.telemetry.navigationHint || (cockpit ? simulation.telemetry.junctionHint : undefined)}
       onStraight={cockpit && simulation.active && simulation.telemetry.openTurns.includes('straight') ? driveStraight : undefined} />}
     <div className="road-sidebar">
-      <RoutePlanner busJourney={motorwayBus ? { direction: busDirection, onDirectionChange: changeBusDirection } : undefined} expanded={sidebar === 'journey'} onExpanded={open => setSidebar(open ? 'journey' : null)} locating={locating} locationError={locationError} onUseLocation={useLocation} fallbackEndpoint={fallbackEndpoint} onApproximate={useApproximate} getSearchProximity={simulation.getSearchProximity} token={token ?? ''} start={start} end={end} picking={picking} loading={loadingRoute} ready={simulation.ready && !mapError} error={routeError} hasRoute={!!route} onFreeDrive={freeDrive} onEdit={edit} onSelect={selectPlace} onPick={onPick} onBuild={build} onPreset={preset} onOverview={() => { setSidebar(null); simulation.overview(); }} />
+      <RoutePlanner busJourney={motorwayBus ? { direction: busDirection, onDirectionChange: changeBusDirection, freeMode: busFreeMode, onModeChange: changeBusMode } : undefined} expanded={sidebar === 'journey'} onExpanded={open => setSidebar(open ? 'journey' : null)} locating={locating} locationError={locationError} onUseLocation={useLocation} fallbackEndpoint={fallbackEndpoint} onApproximate={useApproximate} getSearchProximity={simulation.getSearchProximity} token={token ?? ''} start={start} end={end} picking={picking} loading={loadingRoute} ready={simulation.ready && !mapError} error={routeError} hasRoute={!!route} onFreeDrive={freeDrive} onEdit={edit} onSelect={selectPlace} onPick={onPick} onBuild={build} onPreset={preset} onOverview={() => { setSidebar(null); simulation.overview(); }} />
       <PlaybackControls coach={motorwayBus} expanded={sidebar === 'controls'} onExpanded={open => setSidebar(open ? 'controls' : null)} cameraView={simulation.cameraView} onCameraView={hasVehicle && !motorwayBus ? simulation.setCameraView : undefined} mode={simulation.mode} active={simulation.active} speed={simulation.speed} ready={usable && (simulation.mode === 'playback' ? !!route : simulation.telemetry.roadsReady)} freeDriving={freeDriving} freeSteering={freeSteering} onToggleFreeSteering={motorwayBus ? simulation.toggleFreeSteering : undefined} dashboardSpeed={cockpit} following={simulation.following} route={route} {...simulation.telemetry} onMode={simulation.setMode} onToggle={simulation.toggle} onReset={simulation.reset} onSpeed={simulation.setSpeed} onFollow={simulation.follow} onKey={simulation.setKey} onStraight={driveStraight} voiceEnabled={voice.enabled} voiceError={voice.error} onVoice={voice.toggle} />
     </div>
     {!simulation.ready && validToken && !mapError && <div role="status" className="absolute inset-0 flex items-center justify-center bg-slate-950/60"><div className="flex items-center gap-3 rounded-xl bg-slate-900 p-5"><LoaderCircle className="animate-spin text-sky-400" />Loading street map…</div></div>}

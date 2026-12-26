@@ -5,7 +5,7 @@ import { roadLevelFromProperties, type RoadLevel } from './roadLevel';
 import type { SteeringDirection } from './driving';
 
 export type Turn = SteeringDirection | 'straight';
-export interface RoadEdge { id: string; from: string; to: string; a: Coordinate; b: Coordinate; km: number; heading: number; name: string; level: string; roadLevel: RoadLevel }
+export interface RoadEdge { id: string; from: string; to: string; a: Coordinate; b: Coordinate; km: number; heading: number; name: string; level: string; roadLevel: RoadLevel; lateralOffsetLimit: number }
 export interface RoadCursor { edgeId: string; km: number; history: string[] }
 export interface JunctionDecision { nodeId: string; edgeId: string; turn: Turn | null }
 export interface JunctionChoice { turn: Turn; edge: RoadEdge; angle: number; exitAngle: number; continuity: number; path: Coordinate[] }
@@ -14,6 +14,7 @@ export interface JunctionExit { edgeId: string; roadName: string; turns: Turn[];
 export const TURN_SELECTION_METERS = 50;
 export const TURN_CONTROLS = { left: 'A', straight: 'Enter', right: 'D' } as const;
 const DRIVABLE = new Set(['motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link', 'street', 'street_limited', 'service']);
+const WIDE_ONE_WAY = new Set(['trunk', 'primary', 'secondary']);
 const APPROACH_KM = .02; // recently driven distance that defines the movement direction.
 const LOOKAHEAD_KM = .045; // how far past a node a choice is followed to judge where it leads.
 const STEP_LIMIT = 45; // maximum bend still treated as the same road while following a choice.
@@ -126,8 +127,8 @@ export class RoadNetwork {
         if ((projection.properties.dist ?? Infinity) > .001 || km < .001 || edge.km - km < .001) continue;
         // A T-junction can end inside another road segment without a matching vertex.
         // Split both directed edges independently, retaining one-way restrictions.
-        const first = this.addEdge(edge.a, node.point, edge.level, edge.name, edge.roadLevel);
-        const second = this.addEdge(node.point, edge.b, edge.level, edge.name, edge.roadLevel);
+        const first = this.addEdge(edge.a, node.point, edge.level, edge.name, edge.roadLevel, edge.lateralOffsetLimit);
+        const second = this.addEdge(node.point, edge.b, edge.level, edge.name, edge.roadLevel, edge.lateralOffsetLimit);
         if (!first || !second) continue;
         for (const path of this.paths.get(id) ?? []) {
           this.recordPath(first, path); this.recordPath(second, path);
@@ -142,11 +143,17 @@ export class RoadNetwork {
   ingest(features: Feature<Geometry>[]) {
     for (const feature of features) {
       const properties = feature.properties ?? {};
-      if (!DRIVABLE.has(String(properties.class)) || properties.access === 'restricted') continue;
+      const roadClass = String(properties.class);
+      if (!DRIVABLE.has(roadClass) || properties.access === 'restricted') continue;
       const geometry = feature.geometry;
       const lines = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.type === 'MultiLineString' ? geometry.coordinates : [];
       const level = String(properties.layer ?? (properties.structure === 'bridge' ? 1 : properties.structure === 'tunnel' ? -1 : 0));
       const roadLevel = roadLevelFromProperties(properties);
+      const oneWay = properties.oneway === 'true' || properties.oneway === true;
+      // Streets tiles don't provide Pakistani lane widths. Give major one-way
+      // roads simulated lane spacing and keep ramps and local roads narrow.
+      const lateralOffsetLimit = oneWay && roadClass === 'motorway' ? 3.2
+        : oneWay && WIDE_ONE_WAY.has(roadClass) ? 1.6 : .55;
       for (const coordinates of lines) {
         const signature = `${level}:${properties.oneway}:${JSON.stringify(coordinates)}`;
         if (this.seen.has(signature)) continue;
@@ -158,10 +165,10 @@ export class RoadNetwork {
         for (let i = 1; i < coordinates.length; i++) {
           const a = coordinates[i - 1] as Coordinate, b = coordinates[i] as Coordinate;
           if (!a.every(Number.isFinite) || !b.every(Number.isFinite) || distance(a, b) < .0001) continue;
-          const forward = this.addEdge(a, b, level, String(properties.name ?? properties.ref ?? 'Unnamed road'), roadLevel);
+          const forward = this.addEdge(a, b, level, String(properties.name ?? properties.ref ?? 'Unnamed road'), roadLevel, lateralOffsetLimit);
           if (forward) this.recordPath(forward, signature);
-          if (properties.oneway !== 'true' && properties.oneway !== true) {
-            const reverse = this.addEdge(b, a, level, String(properties.name ?? properties.ref ?? 'Unnamed road'), roadLevel);
+          if (!oneWay) {
+            const reverse = this.addEdge(b, a, level, String(properties.name ?? properties.ref ?? 'Unnamed road'), roadLevel, lateralOffsetLimit);
             if (reverse) this.recordPath(reverse, signature);
           }
         }
@@ -170,12 +177,12 @@ export class RoadNetwork {
     this.connectJunctions();
   }
 
-  private addEdge(a: Coordinate, b: Coordinate, level: string, name: string, roadLevel: RoadLevel) {
+  private addEdge(a: Coordinate, b: Coordinate, level: string, name: string, roadLevel: RoadLevel, lateralOffsetLimit: number) {
     const from = this.node(a, level), to = this.node(b, level), id = `${from}>${to}`;
     if (from === to) return null;
     if (this.edges.has(id)) return id;
     a = this.nodes.get(from)!.point; b = this.nodes.get(to)!.point;
-    this.edges.set(id, { id, from, to, a, b, km: distance(a, b), heading: (bearing(a, b) + 360) % 360, name, level, roadLevel });
+    this.edges.set(id, { id, from, to, a, b, km: distance(a, b), heading: (bearing(a, b) + 360) % 360, name, level, roadLevel, lateralOffsetLimit });
     if (!this.outgoing.has(from)) this.outgoing.set(from, new Set());
     this.outgoing.get(from)!.add(id);
     for (const cell of this.cells(a, b, level)) {
@@ -209,7 +216,7 @@ export class RoadNetwork {
     const edge = this.edges.get(cursor.edgeId)!;
     const km = Math.max(0, Math.min(edge.km, cursor.km));
     const position = km === edge.km ? edge.b : along(lineString([edge.a, edge.b]), km).geometry.coordinates as Coordinate;
-    return { position, heading: edge.heading, name: edge.name, roadLevel: edge.roadLevel };
+    return { position, heading: edge.heading, name: edge.name, roadLevel: edge.roadLevel, lateralOffsetLimit: edge.lateralOffsetLimit };
   }
 
   private recordPath(id: string, path: string) {
